@@ -52,7 +52,9 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    log.value = await bridge.readLogTail(selectedInstance.value.gameDir)
+    log.value = await bridge.readLogTail(
+      selectedInstance.value.contentDir || selectedInstance.value.gameDir,
+    )
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
@@ -117,7 +119,9 @@ function refreshFromHotkey(): void {
 
 function reveal(): void {
   if (!selectedInstance.value) return
-  void bridge.revealPath(`${selectedInstance.value.gameDir}\\logs`)
+  void bridge.revealPath(
+    `${selectedInstance.value.contentDir || selectedInstance.value.gameDir}\\logs`,
+  )
 }
 
 async function copyLog(): Promise<void> {
@@ -138,7 +142,9 @@ async function loadCrashReport(): Promise<void> {
   crashLoading.value = true
   crashError.value = ''
   try {
-    const report = await bridge.readLatestCrashReport(selectedInstance.value.gameDir)
+    const report = await bridge.readLatestCrashReport(
+      selectedInstance.value.contentDir || selectedInstance.value.gameDir,
+    )
     if (!report) {
       crashReport.value = null
       crashError.value = '人家没有找到崩溃报告……也许这次世界没有跌倒得那么重。'

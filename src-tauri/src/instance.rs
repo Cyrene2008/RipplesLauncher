@@ -133,12 +133,18 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
             .unwrap_or_else(|| folder_name.clone());
 
         let loader = detect_loader(&folder_name, &json);
-        let mod_count = count_entries(&game_dir.join("mods"), is_enabled_mod);
+        let content_dir = if is_version_isolated(&version_dir) {
+            version_dir.clone()
+        } else {
+            game_dir.to_path_buf()
+        };
+        let isolated = content_dir != game_dir;
+        let mod_count = count_entries(&content_dir.join("mods"), is_enabled_mod);
         let resource_pack_count =
-            count_entries(&game_dir.join("resourcepacks"), is_enabled_resource_pack);
+            count_entries(&content_dir.join("resourcepacks"), is_enabled_resource_pack);
         let shader_pack_count =
-            count_entries(&game_dir.join("shaderpacks"), is_enabled_resource_pack);
-        let save_count = count_entries(&game_dir.join("saves"), |path| path.is_dir());
+            count_entries(&content_dir.join("shaderpacks"), is_enabled_resource_pack);
+        let save_count = count_entries(&content_dir.join("saves"), |path| path.is_dir());
 
         let last_modified = fs::metadata(&json_path)
             .or_else(|_| fs::metadata(&version_dir))
@@ -164,7 +170,9 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
             version,
             loader,
             game_dir: game_dir.to_string_lossy().to_string(),
+            content_dir: content_dir.to_string_lossy().to_string(),
             version_dir: version_dir.to_string_lossy().to_string(),
+            isolated,
             mod_count,
             resource_pack_count,
             shader_pack_count,
@@ -175,6 +183,31 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
         });
     }
     result
+}
+
+pub(crate) fn is_version_isolated(version_dir: &Path) -> bool {
+    for marker in ["mods", "saves", "resourcepacks", "shaderpacks"] {
+        if version_dir.join(marker).is_dir() {
+            return true;
+        }
+    }
+    if version_dir.join("options.txt").is_file() {
+        return true;
+    }
+
+    let setup = version_dir.join("PCL").join("Setup.ini");
+    if let Ok(text) = fs::read_to_string(setup) {
+        for line in text.lines() {
+            let lower = line.trim().to_lowercase();
+            if lower.starts_with("versionargumentindie:") && lower.ends_with(":1") {
+                return true;
+            }
+            if lower.starts_with("versionargumentindiev2:") && lower.ends_with(":true") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn find_version_json(version_dir: &Path) -> Option<PathBuf> {
@@ -1796,5 +1829,85 @@ side="BOTH"
         assert!(Path::new(&result.report_path).is_file());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn detects_isolated_instance_content() {
+        let root = std::env::temp_dir().join(format!(
+            "ripples-isolated-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let versions = root.join("versions");
+        let isolated = versions.join("CREATE");
+        let shared = versions.join("1.20.1");
+        fs::create_dir_all(isolated.join("mods")).unwrap();
+        fs::create_dir_all(isolated.join("saves").join("world")).unwrap();
+        fs::create_dir_all(isolated.join("resourcepacks")).unwrap();
+        fs::create_dir_all(isolated.join("shaderpacks")).unwrap();
+        fs::write(isolated.join("resourcepacks").join("pack.zip"), b"zip").unwrap();
+        fs::write(isolated.join("shaderpacks").join("shader.zip"), b"zip").unwrap();
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(isolated.join("mods").join("example.jar"), b"mod").unwrap();
+        fs::write(
+            isolated.join("CREATE.json"),
+            r#"{"id":"CREATE","mainClass":"net.minecraft.client.main.Main","inheritsFrom":"1.20.1"}"#,
+        )
+        .unwrap();
+        fs::write(
+            shared.join("1.20.1.json"),
+            r#"{"id":"1.20.1","mainClass":"net.minecraft.client.main.Main"}"#,
+        )
+        .unwrap();
+
+        let result = scan_instances(Some(root.to_str().unwrap())).expect("scan");
+        let create = result
+            .iter()
+            .find(|item| item.id == "CREATE")
+            .expect("CREATE instance");
+        assert!(create.isolated);
+        assert_eq!(Path::new(&create.content_dir), isolated.as_path());
+        assert_eq!(create.mod_count, 1);
+        assert_eq!(create.save_count, 1);
+        assert_eq!(create.resource_pack_count, 1);
+        assert_eq!(create.shader_pack_count, 1);
+
+        let vanilla = result
+            .iter()
+            .find(|item| item.id == "1.20.1")
+            .expect("vanilla instance");
+        assert!(!vanilla.isolated);
+        assert_eq!(Path::new(&vanilla.content_dir), root.as_path());
+        assert_eq!(vanilla.mod_count, 0);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[ignore]
+    fn scan_local_minecraft() {
+        let Ok(appdata) = std::env::var("APPDATA") else {
+            return;
+        };
+        let root = Path::new(&appdata).join(".minecraft");
+        if !root.is_dir() {
+            return;
+        }
+        let list = scan_instances(Some(root.to_str().unwrap())).expect("scan");
+        for item in list {
+            println!(
+                "{} isolated={} content={} mods={} saves={} rp={} sp={}",
+                item.id,
+                item.isolated,
+                item.content_dir,
+                item.mod_count,
+                item.save_count,
+                item.resource_pack_count,
+                item.shader_pack_count
+            );
+        }
     }
 }

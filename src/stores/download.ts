@@ -86,10 +86,10 @@ export const useDownloadStore = defineStore('download', () => {
     })
   }
 
-  async function start(gameDir: string, versionId: string): Promise<string> {
+  async function start(gameDir: string, versionId: string, threads = 8): Promise<string> {
     starting.value = true
     try {
-      const result = await bridge.startVanillaInstall(gameDir, versionId)
+      const result = await bridge.startVanillaInstall(gameDir, versionId, threads)
       ensureTask(result.taskId, result.versionId)
       return result.taskId
     } finally {
@@ -97,12 +97,30 @@ export const useDownloadStore = defineStore('download', () => {
     }
   }
 
-  async function startModrinth(params: {
-    projectId: string
+  async function startLoader(
+    gameDir: string,
+    gameVersion: string,
+    kind: string,
+    threads = 8,
+  ): Promise<string> {
+    starting.value = true
+    try {
+      const result = await bridge.startLoaderInstall(gameDir, gameVersion, kind, threads)
+      ensureTask(result.taskId, result.versionId)
+      return result.taskId
+    } finally {
+      starting.value = false
+    }
+  }
+
+  async function startModrinth(params: {    projectId: string
     gameDir: string
     kind: string
     gameVersion: string
     loader: string
+    versionId?: string
+    targetName?: string
+    threads?: number
   }): Promise<string> {
     starting.value = true
     try {
@@ -135,6 +153,7 @@ export const useDownloadStore = defineStore('download', () => {
     starting,
     initialize,
     start,
+    startLoader,
     startModrinth,
     cancel,
     clearFinished,

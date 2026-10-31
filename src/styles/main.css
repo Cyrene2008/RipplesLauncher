@@ -11,16 +11,8 @@
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
+/* RipplesLauncher owns its motion design: system reduce-motion is intentionally
+   not allowed to flatten the launcher's animations. */
 
 /* WinUI 3 / Fluent light surface tuned for RipplesLauncher. */
 .fluent-theme {
@@ -274,6 +266,53 @@ pre,
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+@keyframes rl-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.page .fluent-card,
+.page .instance-card,
+.page .hit-card,
+.page .download-card,
+.page .account-card {
+  animation: rl-rise-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.instance-list > *:nth-child(2),
+.hit-results > *:nth-child(2),
+.task-list > *:nth-child(2),
+.settings-grid > *:nth-child(2) {
+  animation-delay: 0.045s;
+}
+
+.instance-list > *:nth-child(3),
+.hit-results > *:nth-child(3),
+.task-list > *:nth-child(3),
+.settings-grid > *:nth-child(3) {
+  animation-delay: 0.09s;
+}
+
+.instance-list > *:nth-child(4),
+.hit-results > *:nth-child(4),
+.task-list > *:nth-child(4),
+.settings-grid > *:nth-child(4) {
+  animation-delay: 0.135s;
+}
+
+.instance-list > *:nth-child(5),
+.hit-results > *:nth-child(5),
+.task-list > *:nth-child(5),
+.settings-grid > *:nth-child(5) {
+  animation-delay: 0.18s;
 }
 
 @media (max-width: 900px) {

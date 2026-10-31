@@ -50,6 +50,11 @@ pub fn spawn(
             version_dir.display()
         ));
     }
+    let content_dir = if crate::instance::is_version_isolated(&version_dir) {
+        version_dir.clone()
+    } else {
+        game_dir.clone()
+    };
 
     let java_path = PathBuf::from(&options.java_path);
     if !java_path.is_file() {
@@ -142,6 +147,7 @@ pub fn spawn(
     let xuid = options.xuid.clone();
     let placeholders = build_placeholders(
         &game_dir,
+        &content_dir,
         &natives_dir,
         &assets_dir,
         &game_assets,
@@ -225,7 +231,7 @@ pub fn spawn(
     }
     ensure_game_flag(&mut game_args, "--username", &options.username);
     ensure_game_flag(&mut game_args, "--version", &effective.id);
-    ensure_game_flag(&mut game_args, "--gameDir", &game_dir.to_string_lossy());
+    ensure_game_flag(&mut game_args, "--gameDir", &content_dir.to_string_lossy());
     ensure_game_flag(&mut game_args, "--assetsDir", &assets_dir.to_string_lossy());
     ensure_game_flag(&mut game_args, "--assetIndex", &asset_index);
     ensure_game_flag(&mut game_args, "--uuid", &uuid);
@@ -255,7 +261,7 @@ pub fn spawn(
         game_args.push(options.username.clone());
     }
 
-    let logs_dir = game_dir.join("logs");
+    let logs_dir = content_dir.join("logs");
     fs::create_dir_all(&logs_dir).map_err(|error| error.to_string())?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -270,7 +276,7 @@ pub fn spawn(
         .args(&jvm_args)
         .arg(&effective.main_class)
         .args(&game_args)
-        .current_dir(&game_dir)
+        .current_dir(&content_dir)
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(error_file));
     #[cfg(target_os = "windows")]
@@ -761,6 +767,7 @@ fn extract_natives(
 
 fn build_placeholders(
     game_dir: &Path,
+    content_dir: &Path,
     natives_dir: &Path,
     assets_dir: &Path,
     game_assets: &Path,
@@ -795,7 +802,7 @@ fn build_placeholders(
     );
     values.insert(
         "game_directory".to_string(),
-        game_dir.to_string_lossy().to_string(),
+        content_dir.to_string_lossy().to_string(),
     );
     values.insert(
         "assets_root".to_string(),

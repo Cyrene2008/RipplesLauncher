@@ -8,11 +8,11 @@ import {
   FluentEmptyState,
   FluentIcon,
   FluentInfoBar,
-  FluentSegmented,
   FluentSettingsCard,
   FluentSlider,
   FluentTextBox,
 } from 'vue-fluent-widgets'
+import SegmentedControl from '@/components/SegmentedControl.vue'
 import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
@@ -226,13 +226,15 @@ async function loadResources(kind: string): Promise<void> {
   }
   try {
     resources.value = await bridge.scanInstanceResources(
-      instance.value.gameDir,
+      instance.value.contentDir || instance.value.gameDir,
       kind as ResourceEntry['kind'],
     )
     if (kind === 'mod') {
       modIssuesLoading.value = true
       try {
-        modIssues.value = await bridge.analyzeMods(instance.value.gameDir)
+        modIssues.value = await bridge.analyzeMods(
+          instance.value.contentDir || instance.value.gameDir,
+        )
       } catch {
         modIssues.value = []
       } finally {
@@ -284,12 +286,14 @@ function relativeTime(seconds: number): string {
 }
 
 function reveal(): void {
-  if (instance.value) void bridge.revealPath(instance.value.gameDir)
+  if (instance.value) {
+    void bridge.revealPath(instance.value.contentDir || instance.value.gameDir)
+  }
 }
 
 async function toggleResource(item: ResourceEntry): Promise<void> {
   if (item.kind === 'save' || togglingPath.value) return
-  const gameDir = instance.value?.gameDir
+  const gameDir = instance.value?.contentDir || instance.value?.gameDir
   if (!gameDir) return
   togglingPath.value = item.path
   resourceError.value = ''
@@ -341,7 +345,7 @@ function clearSelection(): void {
 
 async function applyBatch(enabled: boolean): Promise<void> {
   if (!selectedPaths.value.length || batchBusy.value) return
-  const gameDir = instance.value?.gameDir
+  const gameDir = instance.value?.contentDir || instance.value?.gameDir
   if (!gameDir) return
   const paths = [...selectedPaths.value]
   const task = tasks.create(
@@ -399,7 +403,7 @@ async function deleteBatch(): Promise<void> {
   }
 
   const paths = [...selectedPaths.value]
-  const gameDir = instance.value?.gameDir
+  const gameDir = instance.value?.contentDir || instance.value?.gameDir
   if (!gameDir) return
   const task = tasks.create(
     '把选中的东西放进回收站',
@@ -473,7 +477,7 @@ function launch(): void {
       </header>
 
       <div class="detail-tabs">
-        <FluentSegmented v-model="tab" :items="tabs" />
+        <SegmentedControl v-model="tab" :items="tabs" aria-label="实例页面" />
       </div>
 
       <FluentInfoBar
@@ -492,7 +496,7 @@ function launch(): void {
             <div class="overview-rows">
               <div class="overview-row">
                 <span>世界的位置</span>
-                <strong class="rl-mono">{{ instance.gameDir }}</strong>
+                <strong class="rl-mono">{{ instance.contentDir || instance.gameDir }}</strong>
               </div>
               <div class="overview-row">
                 <span>版本的小房间</span>
@@ -566,7 +570,7 @@ function launch(): void {
             description="这个世界的 Java 会覆盖「习惯」里的选择。"
             icon="code-20-regular"
           >
-            <FluentSegmented v-model="javaMode" :items="javaModeOptions" />
+            <SegmentedControl v-model="javaMode" :items="javaModeOptions" aria-label="Java 模式" />
             <FluentComboBox
               v-if="setup.javaMode === 'custom'"
               v-model="setup.javaPath"

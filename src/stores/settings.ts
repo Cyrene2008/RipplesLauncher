@@ -16,6 +16,10 @@ export interface SettingsState {
   gameFolders: string[]
   javaPath: string
   memoryMb: number
+  memoryAuto: boolean
+  downloadThreads: number
+  lastModDirectory: string
+  modFileNameStyle: 'keep' | 'name-version' | 'brackets' | 'plain'
   windowWidth: number
   windowHeight: number
   closeToTray: boolean
@@ -51,6 +55,10 @@ function freshDefaults(): SettingsState {
     gameFolders: [],
     javaPath: '',
     memoryMb: 4096,
+    memoryAuto: true,
+    downloadThreads: 8,
+    lastModDirectory: '',
+    modFileNameStyle: 'name-version',
     windowWidth: 1280,
     windowHeight: 800,
     closeToTray: false,

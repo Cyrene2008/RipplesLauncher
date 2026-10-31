@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { gsap } from 'gsap'
 import { FluentIcon } from 'vue-fluent-widgets'
 
 export interface DockItem {
@@ -8,7 +10,7 @@ export interface DockItem {
   badge?: string | number
 }
 
-defineProps<{
+const props = defineProps<{
   title?: string
   items: DockItem[]
   modelValue: string
@@ -18,17 +20,142 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+interface VerticalGeometry {
+  top: number
+  height: number
+  center: number
+  bottom: number
+}
+
+const INDICATOR_HEIGHT = 20
+const dockRef = ref<HTMLElement | null>(null)
+const indicatorRef = ref<HTMLElement | null>(null)
+const itemRefs = ref<HTMLElement[]>([])
+let previousGeometry: VerticalGeometry | null = null
+let resizeObserver: ResizeObserver | null = null
+let syncFrame: number | null = null
+let syncAnimate = false
+
+function setItemRef(element: Element | null, index: number): void {
+  if (element instanceof HTMLElement) itemRefs.value[index] = element
+}
+
 function select(id: string): void {
   emit('update:modelValue', id)
 }
+
+function targetElement(): HTMLElement | null {
+  const index = props.items.findIndex((item) => item.id === props.modelValue)
+  return itemRefs.value[index] ?? null
+}
+
+function measure(element: HTMLElement): VerticalGeometry | null {
+  const dock = dockRef.value
+  if (!dock) return null
+  const dockRect = dock.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  const center = rect.top - dockRect.top + rect.height / 2
+  const top = center - INDICATOR_HEIGHT / 2
+  return { top, height: INDICATOR_HEIGHT, center, bottom: top + INDICATOR_HEIGHT }
+}
+
+function apply(indicator: HTMLElement, geometry: VerticalGeometry): void {
+  gsap.set(indicator, { top: geometry.top, height: geometry.height, opacity: 1 })
+}
+
+function syncIndicator(animate: boolean): void {
+  const indicator = indicatorRef.value
+  if (!indicator) return
+  const element = targetElement()
+  if (!element) {
+    gsap.to(indicator, { opacity: 0, duration: 0.14, ease: 'power2.out' })
+    previousGeometry = null
+    return
+  }
+
+  const next = measure(element)
+  if (!next) return
+  gsap.killTweensOf(indicator)
+
+  if (!previousGeometry || !animate) {
+    apply(indicator, next)
+    previousGeometry = next
+    return
+  }
+
+  if (Math.abs(previousGeometry.center - next.center) < 0.5) {
+    apply(indicator, next)
+    previousGeometry = next
+    return
+  }
+
+  const direction = next.center > previousGeometry.center ? 'down' : 'up'
+  const stretchTop = direction === 'down' ? previousGeometry.top : next.top
+  const stretchBottom = direction === 'down' ? next.bottom : previousGeometry.bottom
+  const stretchHeight = Math.max(INDICATOR_HEIGHT, stretchBottom - stretchTop)
+
+  gsap.set(indicator, {
+    top: previousGeometry.top,
+    height: previousGeometry.height,
+    opacity: 1,
+  })
+  gsap
+    .timeline({ defaults: { overwrite: 'auto' } })
+    .to(indicator, {
+      top: stretchTop,
+      height: stretchHeight,
+      duration: 0.14,
+      ease: 'power2.out',
+    })
+    .to(indicator, {
+      top: next.top,
+      height: next.height,
+      duration: 0.17,
+      ease: 'power3.inOut',
+    })
+
+  previousGeometry = next
+}
+
+function scheduleSync(animate: boolean): void {
+  syncAnimate = syncAnimate || animate
+  void nextTick(() => {
+    if (syncFrame !== null) return
+    syncFrame = window.requestAnimationFrame(() => {
+      const shouldAnimate = syncAnimate
+      syncAnimate = false
+      syncFrame = null
+      syncIndicator(shouldAnimate)
+    })
+  })
+}
+
+watch(() => props.modelValue, () => scheduleSync(true))
+watch(() => props.items.length, () => scheduleSync(false))
+
+onMounted(() => {
+  scheduleSync(false)
+  window.addEventListener('resize', () => scheduleSync(false))
+  resizeObserver = new ResizeObserver(() => scheduleSync(false))
+  if (dockRef.value) resizeObserver.observe(dockRef.value)
+  void document.fonts?.ready.then(() => scheduleSync(false))
+})
+
+onBeforeUnmount(() => {
+  if (syncFrame !== null) window.cancelAnimationFrame(syncFrame)
+  resizeObserver?.disconnect()
+  if (indicatorRef.value) gsap.killTweensOf(indicatorRef.value)
+})
 </script>
 
 <template>
-  <aside class="side-dock">
+  <aside ref="dockRef" class="side-dock">
+    <span ref="indicatorRef" class="dock-indicator" aria-hidden="true" />
     <div v-if="title" class="dock-title">{{ title }}</div>
     <button
-      v-for="item in items"
+      v-for="(item, index) in items"
       :key="item.id"
+      :ref="(element) => setItemRef(element as Element | null, index)"
       type="button"
       class="dock-item"
       :class="{ active: modelValue === item.id }"
@@ -47,6 +174,7 @@ function select(id: string): void {
 
 <style scoped>
 .side-dock {
+  position: relative;
   width: 190px;
   flex: 0 0 190px;
   height: 100%;
@@ -60,6 +188,18 @@ function select(id: string): void {
   backdrop-filter: blur(18px);
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.dock-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .dock-title {
@@ -102,17 +242,6 @@ function select(id: string): void {
 .dock-item.active:hover {
   background: var(--bg-hover);
   color: var(--accent);
-}
-
-.dock-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 11px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 
 .dock-label {

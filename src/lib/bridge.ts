@@ -13,8 +13,11 @@ import type {
   LogTail,
   LaunchResult,
   LoginPoll,
+  MemoryStatus,
   ModIssue,
   ModrinthSearch,
+  ModrinthTranslation,
+  ModrinthVersionInfo,
   ResourceEntry,
   VersionCatalog,
 } from '@/types'
@@ -57,6 +60,13 @@ export const bridge = {
     return call('detect_java', undefined, async () => {
       await wait()
       return mockJavaList
+    })
+  },
+
+  prepareMemory(): Promise<MemoryStatus> {
+    return call('prepare_memory', undefined, async () => {
+      await wait(160)
+      return { totalMb: 16384, availableMb: 8192, recommendedMb: 6656 }
     })
   },
 
@@ -126,13 +136,33 @@ export const bridge = {
     })
   },
 
-  startVanillaInstall(gameDir: string, versionId: string): Promise<DownloadTaskInfo> {
+  startVanillaInstall(
+    gameDir: string,
+    versionId: string,
+    threads = 8,
+  ): Promise<DownloadTaskInfo> {
     return call(
       'start_vanilla_install',
-      { gameDir, versionId },
+      { gameDir, versionId, threads },
       async () => {
         await wait(200)
         return { taskId: `preview-${versionId}`, versionId }
+      },
+    )
+  },
+
+  startLoaderInstall(
+    gameDir: string,
+    gameVersion: string,
+    kind: string,
+    threads = 8,
+  ): Promise<DownloadTaskInfo> {
+    return call(
+      'start_loader_install',
+      { gameDir, gameVersion, kind, threads },
+      async () => {
+        await wait(220)
+        return { taskId: `preview-${kind}-${gameVersion}`, versionId: `${gameVersion}-${kind}` }
       },
     )
   },
@@ -192,12 +222,31 @@ export const bridge = {
     )
   },
 
+  translateModrinth(projectIds: string[]): Promise<ModrinthTranslation[]> {
+    return call(
+      'translate_modrinth',
+      { projectIds },
+      async () => {
+        await wait(180)
+        return projectIds.map((projectId) => ({
+          projectId,
+          translated: '',
+          original: '',
+          translatedAt: '',
+        }))
+      },
+    )
+  },
+
   startModrinthInstall(params: {
     projectId: string
     gameDir: string
     kind: string
     gameVersion: string
     loader: string
+    versionId?: string
+    targetName?: string
+    threads?: number
   }): Promise<DownloadTaskInfo> {
     return call(
       'start_modrinth_install',
@@ -207,10 +256,43 @@ export const bridge = {
         kind: params.kind,
         gameVersion: params.gameVersion,
         loader: params.loader,
+        versionId: params.versionId ?? null,
+        targetName: params.targetName ?? null,
+        threads: params.threads ?? 8,
       },
       async () => {
         await wait(240)
         return { taskId: `preview-modrinth-${params.projectId}`, versionId: params.projectId }
+      },
+    )
+  },
+
+  fetchModrinthVersions(projectId: string): Promise<ModrinthVersionInfo[]> {    return call(
+      'fetch_modrinth_versions',
+      { projectId },
+      async () => {
+        await wait(260)
+        return [
+          {
+            id: 'preview-version',
+            name: '浏览器预览版本',
+            versionNumber: '1.0.0',
+            gameVersions: ['1.21.4', '1.21.1'],
+            loaders: ['fabric'],
+            datePublished: '2026-01-01T00:00:00Z',
+            versionType: 'release',
+            downloads: 0,
+            files: [
+              {
+                filename: 'preview-mod.jar',
+                url: '',
+                size: 0,
+                primary: true,
+                sha1: '',
+              },
+            ],
+          },
+        ]
       },
     )
   },

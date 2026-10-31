@@ -5,8 +5,11 @@ mod download;
 mod instance;
 mod java;
 mod launch;
+mod loader;
+mod memory;
 mod model;
 mod modrinth;
+mod translate;
 
 pub fn run() {
     tauri::Builder::default()
@@ -21,6 +24,7 @@ pub fn run() {
             commands::save_instance_settings,
             commands::get_app_info,
             commands::detect_java,
+            commands::prepare_memory,
             commands::scan_instances,
             commands::scan_instance_resources,
             commands::set_resource_enabled,
@@ -42,7 +46,10 @@ pub fn run() {
             commands::restore_microsoft_login,
             commands::fetch_vanilla_catalog,
             commands::start_vanilla_install,
+            commands::start_loader_install,
             commands::search_modrinth,
+            commands::fetch_modrinth_versions,
+            commands::translate_modrinth,
             commands::start_modrinth_install,
             commands::cancel_download,
             commands::account_state,

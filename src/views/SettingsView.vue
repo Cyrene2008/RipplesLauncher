@@ -80,6 +80,32 @@ const channelOptions = [
   { label: '走进未完成的路', value: 'dev' },
 ]
 
+const downloadThreadsModel = computed({
+  get: () => String(settings.downloadThreads),
+  set: (value: string) => {
+    settings.downloadThreads = Number(value) || 8
+  },
+})
+
+const modFileNameModel = computed({
+  get: () => settings.modFileNameStyle,
+  set: (value: string) => {
+    settings.modFileNameStyle = value as typeof settings.modFileNameStyle
+  },
+})
+
+const downloadThreadOptions = [4, 8, 16, 32, 64].map((value) => ({
+  label: `${value} 线程${value >= 32 ? ' · 比较激进' : ''}`,
+  value: String(value),
+}))
+
+const modFileNameOptions = [
+  { label: '中文名-版本.jar', value: 'name-version' },
+  { label: '【中文名】原文件名.jar', value: 'brackets' },
+  { label: '中文名.jar', value: 'plain' },
+  { label: '保留原文件名', value: 'keep' },
+]
+
 const accentOptions = ['#e85d9e', '#d95f8f', '#c77dff', '#7c9cff', '#4fbfa8', '#e8a33d']
 
 const javaOptions = computed(() => [
@@ -259,7 +285,7 @@ function findJava(): void {
 
     <FluentSettingsCard
       title="背景图"
-      description="从本机挑一张图片，涟漪只读它，不会复制或上传。"
+      description="从本机挑一张图片；下面的“窗口不透明度”只影响这张背景图，不会让整个界面变透明。"
       icon="image-20-regular"
       class="full-card"
     >
@@ -275,7 +301,7 @@ function findJava(): void {
       </div>
       <div class="media-sliders">
         <div class="media-slider">
-          <span>不透明度</span>
+          <span>窗口不透明度</span>
           <FluentSlider
             v-model="settings.backgroundOpacity"
             :min="0"
@@ -400,11 +426,19 @@ function findJava(): void {
 
     <FluentSettingsCard
       title="留给世界的内存"
-      :description="`现在是 ${memoryLabel}。太多会压到别的故事，太少又会让世界喘不过气。`"
+      :description="
+        settings.memoryAuto
+          ? '启动前人家会先轻轻整理一下内存，再按当时剩下的空间自动分配。'
+          : `现在是 ${memoryLabel}。太多会压到别的故事，太少又会让世界喘不过气。`
+      "
       icon="ram-20-regular"
       class="full-card"
     >
-      <div class="slider-row">
+      <FluentToggleSwitch
+        v-model="settings.memoryAuto"
+        label="自动分配（启动前先整理内存，再按剩余空间决定）"
+      />
+      <div v-if="!settings.memoryAuto" class="slider-row">
         <FluentSlider
           v-model="settings.memoryMb"
           :min="1024"
@@ -415,6 +449,15 @@ function findJava(): void {
         />
         <span class="memory-value">{{ memoryLabel }}</span>
       </div>
+    </FluentSettingsCard>
+
+    <FluentSettingsCard
+      title="下载线程"
+      description="多文件同时下载的并发数。单文件仍会按 CDN 的能力走；64 线程比较激进，可能被官方源限速。"
+      icon="arrow-download-20-regular"
+      class="full-card"
+    >
+      <FluentSelect v-model="downloadThreadsModel" :options="downloadThreadOptions" />
     </FluentSettingsCard>
 
     <div id="settings-name" class="section-title">你的名字</div>
@@ -482,6 +525,15 @@ function findJava(): void {
       </FluentSettingsCard>
     </div>
 
+    <FluentSettingsCard
+      title="Mod 文件名"
+      description="下载后的文件会按这个格式命名；中文名来自 Modrinth 的中文简介缓存。"
+      icon="document-20-regular"
+      class="full-card"
+    >
+      <FluentSelect v-model="modFileNameModel" :options="modFileNameOptions" />
+    </FluentSettingsCard>
+
     <div class="settings-footnote">
       <FluentIcon icon="info-20-regular" :width="15" />
       伙伴做的每个选择都会被记在这台电脑上；人家不会把它们带走，也不会拿它们去换别的东西。
@@ -497,6 +549,17 @@ function findJava(): void {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.settings-content :deep(.fluent-toggle-switch) {
+  width: 100%;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-content :deep(.toggle-switch-label) {
+  flex: 1;
+  min-width: 0;
 }
 
 .settings-alert {

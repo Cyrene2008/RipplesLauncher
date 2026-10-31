@@ -4,11 +4,14 @@ use crate::download;
 use crate::instance;
 use crate::java;
 use crate::launch;
+use crate::loader;
+use crate::memory;
 use crate::model::{
     AppInfo, CrashReport, ExportResult, ImportResult, InstanceSummary, JavaInfo, LaunchExit,
     LaunchOptions, LaunchResult, LaunchStage, LogTail, ModIssue, ResourceEntry,
 };
 use crate::modrinth;
+use crate::translate;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -72,6 +75,11 @@ pub fn get_app_info() -> AppInfo {
 #[tauri::command(rename_all = "camelCase")]
 pub fn detect_java() -> Result<Vec<JavaInfo>, String> {
     java::detect_java()
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn prepare_memory() -> Result<memory::MemoryStatus, String> {
+    memory::prepare_memory()
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -386,6 +394,7 @@ pub fn start_vanilla_install(
     registry: State<'_, download::DownloadRegistry>,
     game_dir: String,
     version_id: String,
+    threads: Option<u32>,
 ) -> Result<download::DownloadTaskInfo, String> {
     let task_id = download::new_task_id();
     let info = download::DownloadTaskInfo {
@@ -393,9 +402,10 @@ pub fn start_vanilla_install(
         version_id: version_id.clone(),
     };
     let registry = registry.inner().clone();
+    let threads = threads.unwrap_or(8).clamp(1, 64) as usize;
     tauri::async_runtime::spawn(async move {
         if let Err(error) =
-            download::install_vanilla(app, registry, task_id, game_dir, version_id).await
+            download::install_vanilla(app, registry, task_id, game_dir, version_id, threads).await
         {
             eprintln!("vanilla install failed: {error}");
         }
@@ -426,6 +436,44 @@ pub async fn search_modrinth(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn start_loader_install(
+    app: AppHandle,
+    registry: State<'_, download::DownloadRegistry>,
+    game_dir: String,
+    game_version: String,
+    kind: String,
+    threads: Option<u32>,
+) -> Result<download::DownloadTaskInfo, String> {
+    let task_id = download::new_task_id();
+    let registry = registry.inner().clone();
+    let threads = threads.unwrap_or(8).clamp(1, 64) as usize;
+    loader::install(
+        app,
+        registry,
+        task_id,
+        game_dir,
+        game_version,
+        kind,
+        threads,
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fetch_modrinth_versions(
+    project_id: String,
+) -> Result<Vec<modrinth::ModrinthVersionInfo>, String> {
+    modrinth::versions_public(&project_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn translate_modrinth(
+    project_ids: Vec<String>,
+) -> Result<Vec<translate::ModrinthTranslation>, String> {
+    translate::translate_modrinth(project_ids).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn start_modrinth_install(
     app: AppHandle,
     registry: State<'_, download::DownloadRegistry>,
@@ -434,6 +482,9 @@ pub async fn start_modrinth_install(
     kind: String,
     game_version: String,
     loader: String,
+    version_id: Option<String>,
+    target_name: Option<String>,
+    threads: Option<u32>,
 ) -> Result<download::DownloadTaskInfo, String> {
     let registry = registry.inner().clone();
     modrinth::start_install(
@@ -444,6 +495,9 @@ pub async fn start_modrinth_install(
         kind,
         game_version,
         loader,
+        version_id,
+        target_name,
+        threads.unwrap_or(8).clamp(1, 32) as usize,
     )
     .await
 }

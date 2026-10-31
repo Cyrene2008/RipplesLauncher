@@ -8,9 +8,10 @@ import {
   FluentEmptyState,
   FluentIcon,
   FluentInfoBar,
-  FluentSegmented,
+  FluentSelect,
   FluentTextBox,
 } from 'vue-fluent-widgets'
+import SegmentedControl from '@/components/SegmentedControl.vue'
 import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
@@ -27,6 +28,7 @@ type WorldFilter = 'all' | 'favorite' | 'hidden'
 
 const search = ref('')
 const filter = ref<WorldFilter>('all')
+const folderFilter = ref('all')
 const notice = ref<{
   severity: 'success' | 'warning' | 'error' | 'info'
   title: string
@@ -50,6 +52,97 @@ const filterModel = computed({
 
 const hiddenSet = computed(() => new Set(settings.hiddenInstances))
 const favoriteSet = computed(() => new Set(settings.favoriteInstances))
+
+function samePath(left: string, right: string): boolean {
+  return left.replace(/[\\/]+$/, '').toLowerCase() === right.replace(/[\\/]+$/, '').toLowerCase()
+}
+
+function folderName(path: string): string {
+  const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/)
+  return parts[parts.length - 1] || path
+}
+
+const folderRoots = computed(() => {
+  const map = new Map<string, { path: string; count: number }>()
+  for (const root of [settings.gameDirectory, ...settings.gameFolders]) {
+    const path = root.trim().replace(/[\\/]+$/, '')
+    if (!path) continue
+    map.set(path.toLowerCase(), { path, count: 0 })
+  }
+  for (const item of app.instances) {
+    const existing = map.get(item.gameDir.toLowerCase())
+    if (existing) {
+      existing.count += 1
+    } else {
+      map.set(item.gameDir.toLowerCase(), { path: item.gameDir, count: 1 })
+    }
+  }
+  return [...map.values()].sort((left, right) => left.path.localeCompare(right.path))
+})
+
+const folderOptions = computed(() => [
+  { label: `全部文件夹 · ${app.instances.length}`, value: 'all' },
+  ...folderRoots.value.map((folder) => ({
+    label: `${folderName(folder.path)} · ${folder.count}`,
+    value: folder.path,
+  })),
+])
+
+const activeFolderPath = computed(() => {
+  if (folderFilter.value === 'all') return ''
+  return folderRoots.value.find((folder) => samePath(folder.path, folderFilter.value))?.path ?? ''
+})
+
+async function addFolder(): Promise<void> {
+  if (!isTauri()) {
+    notice.value = {
+      severity: 'info',
+      title: '预览里请直接填路径',
+      message: '桌面端才会打开文件夹选择器；现在可以在设置里填写游戏目录。',
+    }
+    return
+  }
+  try {
+    const selected = await open({ directory: true, multiple: false, title: '添加游戏文件夹' })
+    if (typeof selected !== 'string') return
+    const normalized = selected.replace(/[\\/]+$/, '')
+    if (!settings.gameFolders.some((folder) => samePath(folder, normalized))) {
+      if (!settings.gameDirectory || !samePath(settings.gameDirectory, normalized)) {
+        settings.gameFolders = [...settings.gameFolders, normalized]
+      }
+    }
+    await app.refreshInstances()
+    const match = app.instances.find((item) => samePath(item.gameDir, normalized))
+    if (match) folderFilter.value = match.gameDir
+    notice.value = {
+      severity: 'success',
+      title: '文件夹已经记住了',
+      message: `${normalized} 会留在文件夹列表里；下次打开也能从下拉菜单切回来。`,
+    }
+  } catch (error) {
+    notice.value = {
+      severity: 'error',
+      title: '没有打开文件夹选择器……',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+async function removeFolder(): Promise<void> {
+  const path = activeFolderPath.value
+  if (!path) return
+  if (settings.gameDirectory && samePath(settings.gameDirectory, path)) {
+    settings.gameDirectory = ''
+  }
+  settings.gameFolders = settings.gameFolders.filter((folder) => !samePath(folder, path))
+  folderFilter.value = 'all'
+  await app.refreshInstances()
+  notice.value = {
+    severity: 'info',
+    title: '已经从列表里移出了',
+    message: `${path} 的文件没有动；只是不再从它这里扫描世界。`,
+  }
+}
 
 const counts = computed(() => {
   const hidden = hiddenSet.value
@@ -79,6 +172,10 @@ const filtered = computed(() => {
     if (filter.value === 'favorite') {
       list = list.filter((item) => favorites.has(item.id))
     }
+  }
+
+  if (folderFilter.value !== 'all') {
+    list = list.filter((item) => samePath(item.gameDir, folderFilter.value))
   }
 
   const keyword = search.value.trim().toLowerCase()
@@ -178,7 +275,12 @@ async function importModpack(): Promise<void> {  if (importing.value) return
     }
     return
   }
-  const gameDir = settings.gameDirectory.trim() || app.activeInstance?.gameDir || ''
+  const gameDir =
+    activeFolderPath.value ||
+    settings.gameDirectory.trim() ||
+    app.activeInstance?.contentDir ||
+    app.activeInstance?.gameDir ||
+    ''
   if (!gameDir) {
     notice.value = {
       severity: 'warning',
@@ -447,6 +549,35 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
       </div>
     </FluentCard>
 
+    <div class="folder-bar">
+      <div class="folder-picker">
+        <span class="folder-label">游戏文件夹</span>
+        <FluentSelect
+          v-model="folderFilter"
+          :options="folderOptions"
+          class="folder-select"
+          aria-label="游戏文件夹"
+        />
+        <span v-if="activeFolderPath" class="folder-path rl-mono" :title="activeFolderPath">
+          {{ activeFolderPath }}
+        </span>
+      </div>
+      <div class="folder-actions">
+        <FluentButton variant="secondary" size="sm" @click="addFolder">
+          <FluentIcon icon="folder-add-20-regular" :width="15" />
+          添加文件夹
+        </FluentButton>
+        <FluentButton
+          v-if="folderFilter !== 'all'"
+          variant="subtle"
+          size="sm"
+          @click="removeFolder"
+        >
+          移出列表
+        </FluentButton>
+      </div>
+    </div>
+
     <div class="toolbar">
       <FluentTextBox
         v-model="search"
@@ -462,7 +593,7 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
     </div>
 
     <div class="filter-row">
-      <FluentSegmented v-model="filterModel" :items="filterOptions" />
+      <SegmentedControl v-model="filterModel" :items="filterOptions" aria-label="实例筛选" />
       <span class="filter-hint">藏起来的世界，要在这里才看得见。</span>
     </div>
 
@@ -502,6 +633,7 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
             </button>
             <span class="rl-chip accent">{{ instance.loader }}</span>
             <span class="rl-chip">Java {{ instance.javaVersion }}+</span>
+            <span v-if="instance.isolated" class="rl-chip">版本隔离</span>
             <span v-if="!instance.hasAssets" class="rl-chip warn">少了资源索引</span>
           </div>
           <div class="instance-sub">
@@ -513,7 +645,7 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
             <span class="dot-sep">·</span>
             <span>{{ instance.saveCount }} 个存档</span>
           </div>
-          <div class="instance-path rl-mono">{{ instance.gameDir }}</div>
+          <div class="instance-path rl-mono">{{ instance.contentDir || instance.gameDir }}</div>
         </div>
 
         <div class="instance-meta">
@@ -644,6 +776,54 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
 .scan-input {
   flex: 1;
   min-width: 0;
+}
+
+.folder-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 16px 0 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-card-solid) 58%, transparent);
+}
+
+.folder-picker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.folder-label {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.folder-select {
+  width: min(260px, 40%);
+  flex-shrink: 0;
+}
+
+.folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .toolbar {
@@ -927,6 +1107,25 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
     align-items: center;
     justify-content: space-between;
     padding-left: 62px;
+  }
+}
+
+@media (max-width: 900px) {
+  .folder-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .folder-picker {
+    flex-wrap: wrap;
+  }
+
+  .folder-select {
+    width: 100%;
+  }
+
+  .folder-path {
+    width: 100%;
   }
 }
 </style>

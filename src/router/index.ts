@@ -22,6 +22,12 @@ const router = createRouter({
           meta: { title: '下载', icon: 'arrow-download-20-regular', top: 'download' },
         },
         {
+          path: 'downloads',
+          name: 'downloads',
+          component: () => import('@/views/DownloadsView.vue'),
+          meta: { title: '下载列表', icon: 'arrow-download-20-regular', top: 'download' },
+        },
+        {
           path: 'instances',
           name: 'instances',
           component: () => import('@/views/InstancesView.vue'),

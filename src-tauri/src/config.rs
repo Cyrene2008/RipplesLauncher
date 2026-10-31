@@ -23,6 +23,14 @@ pub struct AppSettings {
     pub java_path: String,
     #[serde(default = "default_memory")]
     pub memory_mb: u32,
+    #[serde(default = "default_true")]
+    pub memory_auto: bool,
+    #[serde(default = "default_download_threads")]
+    pub download_threads: u32,
+    #[serde(default)]
+    pub last_mod_directory: String,
+    #[serde(default = "default_mod_file_name_style")]
+    pub mod_file_name_style: String,
     #[serde(default = "default_width")]
     pub window_width: u32,
     #[serde(default = "default_height")]
@@ -78,6 +86,10 @@ impl Default for AppSettings {
             game_folders: Vec::new(),
             java_path: String::new(),
             memory_mb: default_memory(),
+            memory_auto: true,
+            download_threads: default_download_threads(),
+            last_mod_directory: String::new(),
+            mod_file_name_style: default_mod_file_name_style(),
             window_width: default_width(),
             window_height: default_height(),
             close_to_tray: false,
@@ -117,6 +129,12 @@ fn default_language() -> String {
 }
 fn default_memory() -> u32 {
     4096
+}
+fn default_mod_file_name_style() -> String {
+    "name-version".to_string()
+}
+fn default_download_threads() -> u32 {
+    8
 }
 fn default_width() -> u32 {
     1280

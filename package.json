@@ -19,6 +19,7 @@
     "@iconify/vue": "^4.3.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
+    "gsap": "^3.15.0",
     "pinia": "^3.0.0",
     "vue": "^3.5.17",
     "vue-fluent-widgets": "^1.0.3",

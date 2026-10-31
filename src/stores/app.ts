@@ -32,6 +32,7 @@ export const useAppStore = defineStore('app', () => {
   const launchStage = ref('')
   const launchProgress = ref(0)
   const notice = ref<AppNotice | null>(null)
+  let noticeTimer: number | undefined
 
   const activeInstance = computed<InstanceSummary | null>(
     () => instances.value.find((item) => item.id === activeInstanceId.value) ?? null,
@@ -209,9 +210,26 @@ export const useAppStore = defineStore('app', () => {
       }
 
       launchState.value = 'launching'
+      let memoryMb = overrides?.memoryMb ?? settings.memoryMb
+      if (settings.memoryAuto && !overrides?.memoryMb) {
+        try {
+          const status = await bridge.prepareMemory()
+          if (status.recommendedMb > 0) {
+            memoryMb = status.recommendedMb
+            settings.memoryMb = memoryMb
+            setNotice({
+              severity: 'info',
+              title: '内存已经整理好了',
+              message: `现在可用约 ${Math.round(status.availableMb / 1024)} GB，人家给这次出发留了 ${Math.round(memoryMb / 1024)} GB。`,
+            })
+          }
+        } catch {
+          // Auto memory is best-effort; fall back to the saved manual value.
+        }
+      }
       const result = await bridge.launchInstance(instance.gameDir, instance.id, {
         javaPath,
-        memoryMb: overrides?.memoryMb ?? settings.memoryMb,
+        memoryMb,
         username: settings.offlineUsername || 'Ripple',
         width: settings.windowWidth,
         height: settings.windowHeight,

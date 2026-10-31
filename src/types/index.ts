@@ -22,7 +22,9 @@ export interface InstanceSummary {
   version: string
   loader: string
   gameDir: string
+  contentDir: string
   versionDir: string
+  isolated: boolean
   modCount: number
   resourcePackCount: number
   shaderPackCount: number
@@ -212,4 +214,37 @@ export interface ModrinthSearch {
   offset: number
   limit: number
   totalHits: number
+}
+
+export interface ModrinthFileInfo {
+  filename: string
+  url: string
+  size: number
+  primary: boolean
+  sha1: string
+}
+
+export interface ModrinthVersionInfo {
+  id: string
+  name: string
+  versionNumber: string
+  gameVersions: string[]
+  loaders: string[]
+  datePublished: string
+  versionType: string
+  downloads: number
+  files: ModrinthFileInfo[]
+}
+
+export interface ModrinthTranslation {
+  projectId: string
+  translated: string
+  original: string
+  translatedAt: string
+}
+
+export interface MemoryStatus {
+  totalMb: number
+  availableMb: number
+  recommendedMb: number
 }

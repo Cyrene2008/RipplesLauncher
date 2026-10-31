@@ -59,11 +59,19 @@ pub struct ModrinthSearch {
 
 #[derive(Debug, Clone, Deserialize)]
 struct ModrinthVersion {
+    id: String,
     name: String,
+    version_number: String,
     #[serde(default)]
     game_versions: Vec<String>,
     #[serde(default)]
     loaders: Vec<String>,
+    #[serde(default)]
+    date_published: String,
+    #[serde(default)]
+    version_type: String,
+    #[serde(default)]
+    downloads: u64,
     #[serde(default)]
     files: Vec<ModrinthFile>,
 }
@@ -84,6 +92,30 @@ struct ModrinthFile {
 struct ModrinthHashes {
     #[serde(default)]
     sha1: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModrinthVersionInfo {
+    pub id: String,
+    pub name: String,
+    pub version_number: String,
+    pub game_versions: Vec<String>,
+    pub loaders: Vec<String>,
+    pub date_published: String,
+    pub version_type: String,
+    pub downloads: u64,
+    pub files: Vec<ModrinthFileInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModrinthFileInfo {
+    pub filename: String,
+    pub url: String,
+    pub size: u64,
+    pub primary: bool,
+    pub sha1: String,
 }
 
 pub async fn search(
@@ -140,6 +172,35 @@ pub async fn search(
         .map_err(|error| format!("Modrinth 的搜索结果读不懂……{error}"))
 }
 
+pub async fn versions_public(project_id: &str) -> Result<Vec<ModrinthVersionInfo>, String> {
+    let client = http_client()?;
+    let versions = fetch_versions(&client, project_id).await?;
+    Ok(versions
+        .into_iter()
+        .map(|version| ModrinthVersionInfo {
+            id: version.id,
+            name: version.name,
+            version_number: version.version_number,
+            game_versions: version.game_versions,
+            loaders: version.loaders,
+            date_published: version.date_published,
+            version_type: version.version_type,
+            downloads: version.downloads,
+            files: version
+                .files
+                .into_iter()
+                .map(|file| ModrinthFileInfo {
+                    filename: file.filename,
+                    url: file.url,
+                    size: file.size,
+                    primary: file.primary,
+                    sha1: file.hashes.sha1,
+                })
+                .collect(),
+        })
+        .collect())
+}
+
 pub async fn start_install(
     app: AppHandle,
     registry: download::DownloadRegistry,
@@ -148,6 +209,9 @@ pub async fn start_install(
     kind: String,
     game_version: String,
     loader: String,
+    version_id: Option<String>,
+    target_name: Option<String>,
+    threads: usize,
 ) -> Result<DownloadTaskInfo, String> {
     let project_type = normalize_project_type(&kind)?;
     let task_id = download::new_task_id();
@@ -167,6 +231,9 @@ pub async fn start_install(
             project_type,
             &game_version,
             &loader,
+            version_id.as_deref(),
+            target_name.as_deref(),
+            threads.clamp(1, 32),
             &flag,
         )
         .await;
@@ -193,11 +260,20 @@ async fn install_inner(
     project_type: &str,
     game_version: &str,
     loader: &str,
+    version_id: Option<&str>,
+    target_name: Option<&str>,
+    threads: usize,
     flag: &AtomicBool,
 ) -> Result<(), String> {
     let client = http_client()?;
     let versions = fetch_versions(&client, project_id).await?;
-    let selected = pick_version(&versions, project_type, game_version, loader)?;
+    let selected = match version_id {
+        Some(id) => versions
+            .iter()
+            .find(|version| version.id == id)
+            .ok_or_else(|| "没有找到刚才选中的那个版本……刷新一下再试试，好吗？".to_string())?,
+        None => pick_version(&versions, project_type, game_version, loader)?,
+    };
     let file = selected
         .files
         .iter()
@@ -236,6 +312,7 @@ async fn install_inner(
             &file.hashes.sha1,
             total,
             &temp,
+            threads,
             flag,
         )
         .await?;
@@ -268,7 +345,7 @@ async fn install_inner(
     };
     fs::create_dir_all(&target_dir).map_err(|error| format!("目标文件夹没有建好……{error}"))?;
 
-    let filename = safe_filename(&file.filename)?;
+    let filename = resolve_target_name(&file.filename, target_name)?;
     let target = target_dir.join(filename);
     let canceled = download_to_path(
         app,
@@ -280,6 +357,7 @@ async fn install_inner(
         &file.hashes.sha1,
         total,
         &target,
+        threads,
         flag,
     )
     .await?;
@@ -348,6 +426,188 @@ fn pick_version<'a>(
         })
 }
 
+#[derive(Debug, PartialEq)]
+enum RangeOutcome {
+    Done,
+    Canceled,
+    Unsupported,
+}
+
+async fn supports_ranges(client: &reqwest::Client, url: &str) -> bool {
+    let Ok(response) = client.head(url).send().await else {
+        return false;
+    };
+    if !response.status().is_success() {
+        return false;
+    }
+    response
+        .headers()
+        .get(reqwest::header::ACCEPT_RANGES)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_ascii_lowercase().contains("bytes"))
+        .unwrap_or(false)
+}
+
+async fn download_ranged(
+    app: &AppHandle,
+    task_id: &str,
+    project_id: &str,
+    label: &str,
+    client: &reqwest::Client,
+    url: &str,
+    expected_sha1: &str,
+    size: u64,
+    target: &Path,
+    threads: usize,
+    flag: &AtomicBool,
+) -> Result<RangeOutcome, String> {
+    let chunk_count = threads
+        .clamp(2, 16)
+        .min(((size / (1024 * 1024)).max(1)) as usize);
+    let chunk_size = size.div_ceil(chunk_count as u64);
+    let ranges: Vec<(usize, u64, u64)> = (0..chunk_count)
+        .map(|index| {
+            let start = index as u64 * chunk_size;
+            let end = ((start + chunk_size).min(size)).saturating_sub(1);
+            (index, start, end)
+        })
+        .filter(|(_, start, end)| start <= end)
+        .collect();
+    if ranges.len() < 2 {
+        return Ok(RangeOutcome::Unsupported);
+    }
+
+    let parts_dir = target
+        .parent()
+        .map(|parent| parent.join(format!(".rl-{task_id}-parts")))
+        .ok_or_else(|| "文件没有落脚的地方……".to_string())?;
+    let _ = fs::remove_dir_all(&parts_dir);
+    fs::create_dir_all(&parts_dir).map_err(|error| format!("分块目录没有建好……{error}"))?;
+
+    let done = Arc::new(AtomicU64::new(0));
+    let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(2)));
+    let stream = futures::stream::iter(ranges.into_iter().map(|(index, start, end)| {
+        let client = client.clone();
+        let url = url.to_string();
+        let parts_dir = parts_dir.clone();
+        let done = done.clone();
+        let last_emit = last_emit.clone();
+        let app = app.clone();
+        let task_id = task_id.to_string();
+        let project_id = project_id.to_string();
+        let label = label.to_string();
+        async move {
+            if flag.load(Ordering::Relaxed) {
+                return Err("CANCELED".to_string());
+            }
+            let response = client
+                .get(&url)
+                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+                .send()
+                .await
+                .map_err(|error| format!("{label}的分块没有连上……{error}"))?;
+            if response.status().as_u16() != 206 {
+                return Ok::<RangeOutcome, String>(RangeOutcome::Unsupported);
+            }
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|error| format!("{label}的分块没有读完……{error}"))?;
+            if bytes.len() as u64 != end - start + 1 {
+                return Err(format!("{label}的分块大小不对……"));
+            }
+            if flag.load(Ordering::Relaxed) {
+                return Err("CANCELED".to_string());
+            }
+            fs::write(parts_dir.join(format!("{index}.part")), &bytes)
+                .map_err(|error| format!("{label}的分块没有写成……{error}"))?;
+            done.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            if let Ok(mut last) = last_emit.lock() {
+                if last.elapsed() >= Duration::from_millis(220) {
+                    *last = Instant::now();
+                    emit_progress(
+                        &app,
+                        &task_id,
+                        &project_id,
+                        &label,
+                        done.load(Ordering::Relaxed),
+                        size,
+                        "downloading",
+                    );
+                }
+            }
+            Ok(RangeOutcome::Done)
+        }
+    }));
+    let mut stream = Box::pin(stream.buffer_unordered(threads.clamp(2, 16)));
+    let mut outcome = RangeOutcome::Done;
+    let mut error = None;
+    while let Some(result) = stream.next().await {
+        match result {
+            Ok(RangeOutcome::Unsupported) => {
+                outcome = RangeOutcome::Unsupported;
+                break;
+            }
+            Ok(_) => {}
+            Err(message) if message == "CANCELED" => {
+                outcome = RangeOutcome::Canceled;
+                break;
+            }
+            Err(message) => {
+                error = Some(message);
+                break;
+            }
+        }
+    }
+    drop(stream);
+
+    if let Some(error) = error {
+        let _ = fs::remove_dir_all(&parts_dir);
+        return Err(error);
+    }
+    if outcome != RangeOutcome::Done {
+        let _ = fs::remove_dir_all(&parts_dir);
+        return Ok(outcome);
+    }
+
+    let part = target.with_extension("part");
+    let _ = fs::remove_file(&part);
+    let mut output = File::create(&part).map_err(|error| format!("文件没有打开……{error}"))?;
+    let mut hasher = Sha1::new();
+    for index in 0..chunk_count {
+        let chunk_path = parts_dir.join(format!("{index}.part"));
+        let mut chunk =
+            File::open(&chunk_path).map_err(|error| format!("分块没有找回来……{error}"))?;
+        let mut buffer = Vec::new();
+        std::io::Read::read_to_end(&mut chunk, &mut buffer)
+            .map_err(|error| format!("分块没有读完……{error}"))?;
+        hasher.update(&buffer);
+        output
+            .write_all(&buffer)
+            .map_err(|error| format!("文件没有写成……{error}"))?;
+    }
+    output
+        .flush()
+        .map_err(|error| format!("文件没有收尾……{error}"))?;
+    drop(output);
+    let _ = fs::remove_dir_all(&parts_dir);
+
+    let actual = hex_digest(hasher.finalize());
+    if !expected_sha1.is_empty() && !actual.eq_ignore_ascii_case(expected_sha1) {
+        let _ = fs::remove_file(&part);
+        return Err("文件的指纹不对……人家不敢把它放进世界。".to_string());
+    }
+    if size > 0 && fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0) != size {
+        let _ = fs::remove_file(&part);
+        return Err("文件的大小不对……人家不敢把它放进世界。".to_string());
+    }
+    if target.exists() {
+        let _ = fs::remove_file(target);
+    }
+    fs::rename(&part, target).map_err(|error| format!("文件没有放稳……{error}"))?;
+    Ok(RangeOutcome::Done)
+}
+
 async fn download_to_path(
     app: &AppHandle,
     task_id: &str,
@@ -358,11 +618,35 @@ async fn download_to_path(
     expected_sha1: &str,
     size: u64,
     target: &Path,
+    threads: usize,
     flag: &AtomicBool,
 ) -> Result<bool, String> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("目标文件夹没有建好……{error}"))?;
     }
+
+    if size >= 2 * 1024 * 1024 && threads > 1 && supports_ranges(client, url).await {
+        match download_ranged(
+            app,
+            task_id,
+            project_id,
+            label,
+            client,
+            url,
+            expected_sha1,
+            size,
+            target,
+            threads,
+            flag,
+        )
+        .await?
+        {
+            RangeOutcome::Done => return Ok(false),
+            RangeOutcome::Canceled => return Ok(true),
+            RangeOutcome::Unsupported => {}
+        }
+    }
+
     let part = target.with_extension("part");
     let response = client
         .get(url)
@@ -554,6 +838,28 @@ fn allowed_file_url(value: &str) -> bool {
     host == "cdn.modrinth.com"
 }
 
+fn resolve_target_name(original: &str, requested: Option<&str>) -> Result<String, String> {
+    let original = safe_filename(original)?;
+    let Some(requested) = requested else {
+        return Ok(original);
+    };
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return Ok(original);
+    }
+    let mut name = safe_filename(requested)?;
+    if Path::new(&name).extension().is_none() {
+        if let Some(extension) = Path::new(&original)
+            .extension()
+            .and_then(|value| value.to_str())
+        {
+            name.push('.');
+            name.push_str(extension);
+        }
+    }
+    Ok(name)
+}
+
 fn safe_filename(value: &str) -> Result<String, String> {
     if value.contains('/') || value.contains('\\') || value.contains("..") {
         return Err("这个文件名字里藏着不该有的小路……".to_string());
@@ -633,5 +939,22 @@ mod tests {
         assert!(file.filename.ends_with(".jar"));
         assert!(allowed_file_url(&file.url));
         assert!(!file.hashes.sha1.is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_cdn_supports_ranges() {
+        let client = http_client().expect("client");
+        let versions = tauri::async_runtime::block_on(fetch_versions(&client, "fabric-api"))
+            .expect("versions");
+        let url = versions
+            .iter()
+            .flat_map(|version| version.files.iter())
+            .find(|file| file.primary)
+            .map(|file| file.url.clone())
+            .expect("primary file");
+        assert!(tauri::async_runtime::block_on(supports_ranges(
+            &client, &url
+        )));
     }
 }

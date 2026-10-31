@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 const VERSION_MANIFEST_URL: &str = "https://launchermeta.mojang.com/mc/game/version_manifest.json";
 const USER_AGENT: &str = "RipplesLauncher/26.0.0";
-const DOWNLOAD_CONCURRENCY: usize = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -182,6 +181,7 @@ pub async fn install_vanilla(
     task_id: String,
     game_dir: String,
     version_id: String,
+    threads: usize,
 ) -> Result<(), String> {
     let flag = match registry.register(&task_id, &version_id) {
         Ok(flag) => flag,
@@ -197,7 +197,8 @@ pub async fn install_vanilla(
             return Err(error);
         }
     };
-    let result = install_vanilla_inner(&app, &flag, &task_id, &game_dir, &version_id).await;
+    let result =
+        install_vanilla_inner(&app, &flag, &task_id, &game_dir, &version_id, threads).await;
     registry.remove(&task_id);
     match result {
         Ok(()) => Ok(()),
@@ -225,6 +226,7 @@ async fn install_vanilla_inner(
     task_id: &str,
     game_dir: &str,
     version_id: &str,
+    threads: usize,
 ) -> Result<(), String> {
     validate_version_id(version_id)?;
     let game_dir = resolve_game_dir(game_dir)?;
@@ -307,7 +309,7 @@ async fn install_vanilla_inner(
         let flag = flag.clone();
         async move { download_file(Some(&app), &progress, &flag, file).await }
     }));
-    let mut stream = Box::pin(stream.buffer_unordered(DOWNLOAD_CONCURRENCY));
+    let mut stream = Box::pin(stream.buffer_unordered(threads.clamp(1, 64)));
     while let Some(result) = stream.next().await {
         if let Err(error) = result {
             results.push(error);

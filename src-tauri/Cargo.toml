@@ -30,6 +30,9 @@ keyring = "3"
 sha1 = "0.10"
 futures = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

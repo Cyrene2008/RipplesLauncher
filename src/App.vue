@@ -72,15 +72,23 @@ onUnmounted(() => {
       </div>
     </Transition>
 
-    <div v-if="app.notice" class="global-toast" role="status" aria-live="polite">
-      <FluentInfoBar
-        :severity="app.notice.severity"
-        :title="app.notice.title"
-        :message="app.notice.message"
-        :closable="true"
-        @close="app.clearNotice()"
-      />
-    </div>
+    <Transition name="toast">
+      <div
+        v-if="app.notice"
+        :key="`${app.notice.title}-${app.notice.message}`"
+        class="global-toast"
+        role="status"
+        aria-live="polite"
+      >
+        <FluentInfoBar
+          :severity="app.notice.severity"
+          :title="app.notice.title"
+          :message="app.notice.message"
+          :closable="true"
+          @close="app.clearNotice()"
+        />
+      </div>
+    </Transition>
   </FluentTheme>
 </template>
 
@@ -139,6 +147,19 @@ onUnmounted(() => {
 .drop-fade-enter-from,
 .drop-fade-leave-to {
   opacity: 0;
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
 }
 
 @media (max-width: 720px) {

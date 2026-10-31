@@ -10,11 +10,12 @@ import {
   FluentTextBox,
 } from 'vue-fluent-widgets'
 import SideDock from '@/components/SideDock.vue'
+import ModInstallDialog from '@/components/ModInstallDialog.vue'
 import { bridge } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useDownloadStore } from '@/stores/download'
 import { useSettingsStore } from '@/stores/settings'
-import type { ModrinthHit, VersionCatalog, VersionSummary } from '@/types'
+import type { ModrinthHit, ModrinthTranslation, VersionCatalog, VersionSummary } from '@/types'
 
 const app = useAppStore()
 const downloads = useDownloadStore()
@@ -40,13 +41,44 @@ const catalog = ref<VersionCatalog | null>(null)
 const catalogLoading = ref(false)
 const catalogError = ref('')
 const selectedVersion = ref<VersionSummary | null>(null)
+const selectedLoader = ref('vanilla')
 const openGroups = ref<string[]>(['release'])
+
+const installLoaderOptions = [
+  { id: 'vanilla', label: '原版', description: '只安装 Mojang 官方文件', icon: 'globe-20-regular' },
+  { id: 'fabric', label: 'Fabric', description: '官方 meta · 轻量加载器', icon: 'apps-20-regular' },
+  { id: 'quilt', label: 'Quilt', description: '官方 meta · Fabric 的远亲', icon: 'apps-20-regular' },
+  {
+    id: 'forge',
+    label: 'Forge',
+    description: '安装器链路正在接入',
+    icon: 'apps-20-regular',
+    disabled: true,
+  },
+  {
+    id: 'neoforge',
+    label: 'NeoForge',
+    description: '安装器链路正在接入',
+    icon: 'apps-20-regular',
+    disabled: true,
+  },
+  {
+    id: 'optifine',
+    label: 'OptiFine',
+    description: '需要手动选择本地安装包',
+    icon: 'apps-20-regular',
+    disabled: true,
+  },
+]
 const hits = ref<ModrinthHit[]>([])
 const totalHits = ref(0)
 const searching = ref(false)
 const searchError = ref('')
 const hasSearched = ref(false)
-const installingProject = ref('')
+const installOpen = ref(false)
+const installProject = ref<ModrinthHit | null>(null)
+const installKind = ref('mod')
+const translations = ref<Record<string, ModrinthTranslation>>({})
 
 const gameDirLabel = computed(() => settings.gameDirectory || '默认的 .minecraft')
 
@@ -112,6 +144,7 @@ function formatDateTime(value: string): string {
 
 function selectVersion(version: VersionSummary): void {
   selectedVersion.value = version
+  selectedLoader.value = 'vanilla'
 }
 
 function versionKindLabel(kind: string): string {
@@ -148,23 +181,10 @@ async function loadCatalog(): Promise<void> {
   }
 }
 
-function formatBytes(value: number): string {
-  if (!value) return '0 B'
-  if (value >= 1024 * 1024 * 1024) return `${(value / 1024 / 1024 / 1024).toFixed(1)} GB`
-  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`
-  if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`
-  return `${value} B`
-}
-
-function percent(task: { doneBytes: number; totalBytes: number }): number {
-  if (!task.totalBytes) return 0
-  return Math.min(100, (task.doneBytes / task.totalBytes) * 100)
-}
-
 async function installVersion(version: VersionSummary | undefined): Promise<void> {
   if (!version) return
   try {
-    await downloads.start(settings.gameDirectory, version.id)
+    await downloads.start(settings.gameDirectory, version.id, settings.downloadThreads)
     app.setNotice({
       severity: 'info',
       title: '开始铺行囊了',
@@ -179,11 +199,59 @@ async function installVersion(version: VersionSummary | undefined): Promise<void
   }
 }
 
+async function installSelected(): Promise<void> {
+  const version = selectedVersion.value
+  if (!version) return
+  if (selectedLoader.value === 'vanilla') {
+    await installVersion(version)
+    return
+  }
+  const loader = installLoaderOptions.find((item) => item.id === selectedLoader.value)
+  if (!loader || loader.disabled) return
+  try {
+    await downloads.startLoader(
+      settings.gameDirectory,
+      version.id,
+      selectedLoader.value,
+      settings.downloadThreads,
+    )
+    app.setNotice({
+      severity: 'info',
+      title: '人家去准备加载器',
+      message: `${loader.label} 会装在 ${version.id} 上；缺少的原版文件要先准备好。`,
+    })
+  } catch (error) {
+    app.setNotice({
+      severity: 'error',
+      title: '加载器还没有装好',
+      message: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 function formatCount(value: number): string {
   if (!value) return '0'
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
   return String(value)
+}
+
+function translatedSummary(hit: ModrinthHit): string {
+  return translations.value[hit.projectId]?.translated || hit.description
+}
+
+async function loadTranslations(hits: ModrinthHit[]): Promise<void> {
+  if (!hits.length) return
+  try {
+    const rows = await bridge.translateModrinth(hits.map((hit) => hit.projectId))
+    const next = { ...translations.value }
+    for (const row of rows) {
+      if (row.translated.trim()) next[row.projectId] = row
+    }
+    translations.value = next
+  } catch {
+    // Chinese summaries are optional; the original descriptions still work.
+  }
 }
 
 async function runSearch(): Promise<void> {
@@ -211,6 +279,7 @@ async function runSearch(): Promise<void> {
     })
     hits.value = result.hits
     totalHits.value = result.totalHits
+    void loadTranslations(result.hits)
   } catch (error) {
     searchError.value = error instanceof Error ? error.message : String(error)
     hits.value = []
@@ -229,31 +298,10 @@ function resetSearch(): void {
   void runSearch()
 }
 
-async function installHit(hit: ModrinthHit): Promise<void> {
-  if (installingProject.value) return
-  installingProject.value = hit.projectId
-  try {
-    await downloads.startModrinth({
-      projectId: hit.projectId,
-      gameDir: settings.gameDirectory,
-      kind: active.value,
-      gameVersion: gameVersion.value,
-      loader: showLoader.value ? loader.value : '',
-    })
-    app.setNotice({
-      severity: 'info',
-      title: '人家去把它带回来',
-      message: `${hit.title} 会从 Modrinth 官方源下载到 ${gameDirLabel.value}。`,
-    })
-  } catch (error) {
-    app.setNotice({
-      severity: 'error',
-      title: '这一步没有迈出去',
-      message: error instanceof Error ? error.message : String(error),
-    })
-  } finally {
-    installingProject.value = ''
-  }
+function openInstall(hit: ModrinthHit): void {
+  installProject.value = hit
+  installKind.value = active.value
+  installOpen.value = true
 }
 
 watch(active, (value) => {
@@ -323,7 +371,16 @@ const categoryLead = computed(() => {
           <h1>{{ categoryTitle }}</h1>
           <p>{{ categoryLead }}</p>
         </div>
-        <span class="rl-chip accent">官方源</span>
+        <div class="download-head-actions">
+          <FluentButton variant="secondary" size="sm" @click="router.push('/downloads')">
+            <FluentIcon icon="arrow-download-20-regular" :width="15" />
+            下载列表
+            <span v-if="downloads.activeTasks.length" class="download-head-badge">
+              {{ downloads.activeTasks.length }}
+            </span>
+          </FluentButton>
+          <span class="rl-chip accent">官方源</span>
+        </div>
       </header>
 
       <div class="install-target">
@@ -345,33 +402,19 @@ const categoryLead = computed(() => {
         </FluentButton>
       </div>
 
-      <FluentCard v-if="downloads.activeTasks.length" class="download-panel">
-        <div class="panel-head compact">
-          <div>
-            <div class="panel-kicker">正在下载</div>
-            <h2>人家在铺行囊</h2>
-          </div>
-          <FluentIcon icon="arrow-download-20-regular" :width="20" class="panel-icon" />
-        </div>
-        <div class="download-task-list">
-          <div v-for="task in downloads.activeTasks" :key="task.taskId" class="download-task">
-            <div class="download-task-head">
-              <span>{{ task.versionId }} · {{ task.label }}</span>
-              <span>{{ formatBytes(task.doneBytes) }} / {{ formatBytes(task.totalBytes) }}</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" :style="{ width: `${percent(task)}%` }" />
-            </div>
-            <div class="download-task-foot">
-              <span>{{ task.doneFiles }} / {{ task.totalFiles }} 个文件</span>
-              <FluentButton variant="subtle" size="sm" @click="downloads.cancel(task.taskId)">
-                停下
-              </FluentButton>
-            </div>
-          </div>
-        </div>
-      </FluentCard>
+      <button
+        v-if="downloads.activeTasks.length"
+        type="button"
+        class="download-list-banner"
+        @click="router.push('/downloads')"
+      >
+        <span class="banner-dot" />
+        <span>人家正在铺 {{ downloads.activeTasks.length }} 份行囊</span>
+        <strong>查看下载列表 →</strong>
+      </button>
 
+      <Transition name="category-swap" mode="out-in">
+        <div :key="active" class="category-body">
       <template v-if="isVanilla">
         <FluentCard v-if="selectedVersion" class="download-panel install-panel">
           <div class="install-head">
@@ -391,22 +434,24 @@ const categoryLead = computed(() => {
 
           <div class="loader-title">选择加载器</div>
           <div class="loader-grid">
-            <button type="button" class="loader-card selected">
-              <FluentIcon icon="globe-20-regular" :width="20" />
-              <strong>原版</strong>
-              <span>只安装 Mojang 官方文件</span>
-              <FluentIcon icon="checkmark-circle-20-regular" :width="15" class="loader-check" />
-            </button>
             <button
-              v-for="loader in ['Fabric', 'Forge', 'NeoForge', 'Quilt', 'OptiFine']"
-              :key="loader"
+              v-for="loader in installLoaderOptions"
+              :key="loader.id"
               type="button"
-              class="loader-card disabled"
-              disabled
+              class="loader-card"
+              :class="{ selected: selectedLoader === loader.id, disabled: loader.disabled }"
+              :disabled="loader.disabled"
+              @click="selectedLoader = loader.id"
             >
-              <FluentIcon icon="apps-20-regular" :width="20" />
-              <strong>{{ loader }}</strong>
-              <span>加载器安装正在接入</span>
+              <FluentIcon :icon="loader.icon" :width="20" />
+              <strong>{{ loader.label }}</strong>
+              <span>{{ loader.description }}</span>
+              <FluentIcon
+                v-if="selectedLoader === loader.id"
+                icon="checkmark-circle-20-regular"
+                :width="15"
+                class="loader-check"
+              />
             </button>
           </div>
 
@@ -415,7 +460,7 @@ const categoryLead = computed(() => {
             <FluentButton
               variant="primary"
               :disabled="downloads.starting"
-              @click="installVersion(selectedVersion)"
+              @click="installSelected"
             >
               <FluentIcon icon="arrow-download-20-regular" :width="15" />
               开始下载
@@ -587,9 +632,19 @@ const categoryLead = computed(() => {
               <div class="hit-copy">
                 <div class="hit-title">
                   <strong>{{ hit.title }}</strong>
-                  <span v-if="hit.latestVersion" class="hit-version">{{ hit.latestVersion }}</span>
+                  <span v-if="translations[hit.projectId]" class="hit-translated">中文简介</span>
                 </div>
-                <p>{{ hit.description }}</p>
+                <p>{{ translatedSummary(hit) }}</p>
+                <p
+                  v-if="
+                    translations[hit.projectId] &&
+                    translations[hit.projectId].translated &&
+                    translations[hit.projectId].original
+                  "
+                  class="hit-original"
+                >
+                  {{ translations[hit.projectId].original }}
+                </p>
                 <div class="hit-meta">
                   <span>{{ formatCount(hit.downloads) }} 次下载</span>
                   <span v-if="hit.gameVersions.length">
@@ -601,11 +656,11 @@ const categoryLead = computed(() => {
               <FluentButton
                 variant="primary"
                 size="sm"
-                :disabled="Boolean(installingProject) || downloads.starting"
-                @click="installHit(hit)"
+                :disabled="downloads.starting"
+                @click="openInstall(hit)"
               >
                 <FluentIcon icon="arrow-download-20-regular" :width="15" />
-                {{ installingProject === hit.projectId ? '准备中' : '安装' }}
+                安装
               </FluentButton>
             </div>
           </FluentCard>
@@ -633,7 +688,15 @@ const categoryLead = computed(() => {
           </div>
         </FluentCard>
       </template>
+        </div>
+      </Transition>
     </div>
+
+    <ModInstallDialog
+      v-model:open="installOpen"
+      :project="installProject"
+      :kind="installKind"
+    />
   </div>
 </template>
 
@@ -661,6 +724,29 @@ const categoryLead = computed(() => {
   flex-shrink: 0;
 }
 
+.category-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.category-swap-enter-active,
+.category-swap-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.category-swap-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.category-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
 .download-head {
   display: flex;
   align-items: flex-start;
@@ -685,6 +771,67 @@ const categoryLead = computed(() => {
 .download-head p {
   color: var(--text-muted);
   font-size: 12.5px;
+}
+
+.download-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.download-head-badge {
+  min-width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.download-list-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-subtle));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.download-list-banner:hover {
+  background: var(--bg-hover);
+}
+
+.download-list-banner strong {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.banner-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+  animation: banner-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes banner-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 .download-panel {
@@ -1257,6 +1404,26 @@ const categoryLead = computed(() => {
   color: var(--accent);
   font-size: 9.5px;
   white-space: nowrap;
+}
+
+.hit-translated {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
+  font-size: 8.5px;
+}
+
+.hit-original {
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 1.5;
+  opacity: 0.72;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .hit-copy p {

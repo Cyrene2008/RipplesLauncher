@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { gsap } from 'gsap'
 import { useRoute, useRouter } from 'vue-router'
 import { FluentIcon } from 'vue-fluent-widgets'
 import { useAccountStore } from '@/stores/account'
@@ -28,6 +29,125 @@ const active = computed(() => {
   return 'launch'
 })
 
+interface HorizontalGeometry {
+  left: number
+  width: number
+  center: number
+  right: number
+}
+
+const INSET = 10
+const pivotLinksRef = ref<HTMLElement | null>(null)
+const indicatorRef = ref<HTMLElement | null>(null)
+const linkRefs = ref<HTMLElement[]>([])
+let previousGeometry: HorizontalGeometry | null = null
+let resizeObserver: ResizeObserver | null = null
+let syncFrame: number | null = null
+let syncAnimate = false
+
+function setLinkRef(element: Element | null, index: number): void {
+  if (element instanceof HTMLElement) linkRefs.value[index] = element
+}
+
+function measure(element: HTMLElement): HorizontalGeometry | null {
+  const parent = pivotLinksRef.value
+  if (!parent) return null
+  const parentRect = parent.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  const left = rect.left - parentRect.left + INSET
+  const width = Math.max(0, rect.width - INSET * 2)
+  return { left, width, center: left + width / 2, right: left + width }
+}
+
+function apply(indicator: HTMLElement, geometry: HorizontalGeometry): void {
+  gsap.set(indicator, { left: geometry.left, width: geometry.width, opacity: 1 })
+}
+
+function syncIndicator(animate: boolean): void {
+  const indicator = indicatorRef.value
+  if (!indicator) return
+  const index = items.findIndex((item) => item.id === active.value)
+  const element = linkRefs.value[index]
+  if (!element) {
+    gsap.to(indicator, { opacity: 0, duration: 0.14, ease: 'power2.out' })
+    previousGeometry = null
+    return
+  }
+
+  const next = measure(element)
+  if (!next) return
+  gsap.killTweensOf(indicator)
+
+  if (!previousGeometry || !animate) {
+    apply(indicator, next)
+    previousGeometry = next
+    return
+  }
+
+  if (Math.abs(previousGeometry.center - next.center) < 0.5) {
+    apply(indicator, next)
+    previousGeometry = next
+    return
+  }
+
+  const direction = next.center > previousGeometry.center ? 'right' : 'left'
+  const stretchLeft = direction === 'right' ? previousGeometry.left : next.left
+  const stretchRight = direction === 'right' ? next.right : previousGeometry.right
+  const stretchWidth = Math.max(2, stretchRight - stretchLeft)
+
+  gsap.set(indicator, {
+    left: previousGeometry.left,
+    width: previousGeometry.width,
+    opacity: 1,
+  })
+  gsap
+    .timeline({ defaults: { overwrite: 'auto' } })
+    .to(indicator, {
+      left: stretchLeft,
+      width: stretchWidth,
+      duration: 0.14,
+      ease: 'power2.out',
+    })
+    .to(indicator, {
+      left: next.left,
+      width: next.width,
+      duration: 0.17,
+      ease: 'power3.inOut',
+    })
+
+  previousGeometry = next
+}
+
+function scheduleSync(animate: boolean): void {
+  syncAnimate = syncAnimate || animate
+  void nextTick(() => {
+    if (syncFrame !== null) return
+    syncFrame = window.requestAnimationFrame(() => {
+      const shouldAnimate = syncAnimate
+      syncAnimate = false
+      syncFrame = null
+      syncIndicator(shouldAnimate)
+    })
+  })
+}
+
+watch(active, () => scheduleSync(true))
+watch(() => downloads.activeTasks.length, () => scheduleSync(false))
+
+onMounted(() => {
+  scheduleSync(false)
+  window.addEventListener('resize', () => scheduleSync(false))
+  resizeObserver = new ResizeObserver(() => scheduleSync(false))
+  if (pivotLinksRef.value) resizeObserver.observe(pivotLinksRef.value)
+  void document.fonts?.ready.then(() => scheduleSync(false))
+})
+
+onBeforeUnmount(() => {
+  if (syncFrame !== null) window.cancelAnimationFrame(syncFrame)
+  resizeObserver?.disconnect()
+  if (indicatorRef.value) gsap.killTweensOf(indicatorRef.value)
+})
+
 const profile = computed(() => account.state.account)
 const accountName = computed(() => profile.value?.name || '账号')
 const accountInitial = computed(() =>
@@ -47,10 +167,12 @@ function go(path: string): void {
 
 <template>
   <nav class="top-pivot" aria-label="主导航">
-    <div class="pivot-links">
+    <div ref="pivotLinksRef" class="pivot-links">
+      <span ref="indicatorRef" class="pivot-indicator" aria-hidden="true" />
       <button
-        v-for="item in items"
+        v-for="(item, index) in items"
         :key="item.id"
+        :ref="(element) => setLinkRef(element as Element | null, index)"
         type="button"
         class="pivot-link"
         :class="{ active: active === item.id }"
@@ -126,6 +248,7 @@ function go(path: string): void {
 }
 
 .pivot-links {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -179,15 +302,20 @@ function go(path: string): void {
   font-weight: 700;
 }
 
-.pivot-link.active::after {
-  content: '';
+.pivot-indicator {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: -6px;
+  left: 0;
+  bottom: 0;
+  width: 0;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #c9a7ff));
+  background: linear-gradient(
+    90deg,
+    var(--accent),
+    color-mix(in srgb, var(--accent) 35%, #c9a7ff)
+  );
+  opacity: 0;
+  pointer-events: none;
 }
 
 .pivot-actions {
