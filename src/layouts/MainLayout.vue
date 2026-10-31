@@ -223,6 +223,14 @@ const statusLabel = computed(() => {
   background: transparent;
 }
 
+.app-shell.has-background .app-body::before {
+  background: color-mix(
+    in srgb,
+    var(--bg-base) calc(var(--app-window-opacity, 0.7) * 65%),
+    transparent
+  );
+}
+
 .app-body > * {
   position: relative;
   z-index: 1;

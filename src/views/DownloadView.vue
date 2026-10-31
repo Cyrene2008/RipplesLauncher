@@ -90,10 +90,13 @@ const installOpen = ref(false)
 const installProject = ref<InstallProject | null>(null)
 const installKind = ref('mod')
 const translations = ref<Record<string, ModrinthTranslation>>({})
+const searchCache = new Map<
+  string,
+  { at: number; hits: InstallProject[]; totalHits: number }
+>()
 
 const gameDirLabel = computed(
   () =>
-    app.activeInstance?.contentDir ||
     app.activeInstance?.gameDir ||
     settings.gameDirectory ||
     '默认的 .minecraft',
@@ -378,6 +381,23 @@ async function loadTranslations(hits: InstallProject[]): Promise<void> {
 async function runSearch(): Promise<void> {
   if (isVanilla.value) return
 
+  const cacheKey = [
+    source.value,
+    active.value,
+    search.value.trim().toLowerCase(),
+    gameVersion.value,
+    showLoader.value ? loader.value : '',
+    active.value === 'mod' ? type.value : '',
+  ].join('|')
+  const cached = searchCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < 2 * 60 * 1000) {
+    hits.value = cached.hits
+    totalHits.value = cached.totalHits
+    searchError.value = ''
+    hasSearched.value = true
+    return
+  }
+
   searching.value = true
   searchError.value = ''
   hasSearched.value = true
@@ -405,6 +425,11 @@ async function runSearch(): Promise<void> {
       totalHits.value = result.totalHits
       void loadTranslations(hits.value)
     }
+    searchCache.set(cacheKey, {
+      at: Date.now(),
+      hits: hits.value,
+      totalHits: totalHits.value,
+    })
   } catch (error) {
     searchError.value = error instanceof Error ? error.message : String(error)
     hits.value = []

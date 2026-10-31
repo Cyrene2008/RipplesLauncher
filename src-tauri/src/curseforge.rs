@@ -490,9 +490,9 @@ async fn request_json(path: &str, params: &[(&str, String)]) -> Result<Value, St
         .await
         .map_err(|error| format!("CurseForge 没有连上……{error}"))?;
     if !response.status().is_success() {
-        if response.status().as_u16() == 403 {
+        if matches!(response.status().as_u16(), 403 | 429) {
             return Err(
-                "CurseForge 没有放行这次请求……Key 可能无效，或者没有搜索权限。".to_string(),
+                "CurseForge 暂时把搜索拦下了……多半是短时间内请求太多触发限流；稍等一会儿再试，分类和项目详情仍然可用。".to_string(),
             );
         }
         return Err(format!(
