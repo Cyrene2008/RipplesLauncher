@@ -201,13 +201,13 @@ export const faqs: Faq[] = [
 ]
 
 export const reviewer = {
-  title: 'For Mojang AppID Review',
+  title: 'For Mojang Review',
   paragraphs: [
     'RipplesLauncher is a local-first Minecraft: Java Edition launcher for Windows. It does not host or mirror game files, mods, Java runtimes, or account credentials.',
     'Vanilla files are downloaded directly from Mojang official servers and verified before installation. Mods and modpacks are fetched from the official Modrinth and CurseForge APIs/CDNs. RipplesLauncher does not operate a download server or a mirror.',
     'The official login flow uses Microsoft OAuth 2.0 device code flow and is being integrated. It is designed to verify game ownership through the official Minecraft Services entitlements endpoint and to fetch the player profile before launching. It does not bypass authentication, ownership, or license checks.',
     'Offline mode never calls Mojang services and is intended for local/offline use. Third-party authentication uses authlib-injector for compatible servers.',
-    'The official login flow currently reaches XSTS successfully; the final Minecraft Services call is awaiting AppID allowlisting. This site is the project public information page; no game content is hosted here.',
+    'The official login flow currently reaches XSTS successfully; the final Minecraft Services call is awaiting Mojang allowlisting. This site is the project public information page; no game content is hosted here.',
     'Privacy: this site uses no analytics or cookies. Downloads connect directly to the official content source. See /privacy. Contact: github.com/Cyrene2008.',
   ],
 }
@@ -265,7 +265,7 @@ export const terms = {
     {
       heading: '正版登录与审核',
       body:
-        '正版登录需要 Mojang 的 AppID 白名单。审核通过前，启动器会明确显示“等放行”，不会假装登录成功。离线模式不调用 Mojang API，也不用于绕过正版服务器。',
+        '正版登录需要等 Mojang 放行。放行前，启动器会明确显示“等放行”，不会假装登录成功。离线模式不调用 Mojang 的官方服务，也不用于绕过正版服务器。',
     },
     {
       heading: '无保修',
