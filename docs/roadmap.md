@@ -77,8 +77,9 @@
 ### 1.5 Mod 管理增强
 
 - [x] 批量选择、全选、启用/停用、删除（回收站）。
-- [ ] 本地元数据：`fabric.mod.json`、`quilt.mod.json`、`mods.toml`、`mcmod.info`、`pack.mcmeta`（目前只读描述）。
-- [ ] 重复 modId、缺失依赖、MC/加载器不匹配提示。
+- [x] 本地元数据：`fabric.mod.json`、`quilt.mod.json`、`mods.toml`、`mcmod.info`、`litemod.json`。
+- [x] 重复 modId、缺失/停用前置、`breaks` 声明冲突提示。
+- [ ] MC/加载器版本与模组声明范围匹配。
 - [ ] 拖入 `.jar` 安装到当前实例；同名冲突处理。
 - [x] 不自动联网更新；只提示本地文件变化。
 
@@ -91,10 +92,11 @@
 ### 2.1 启动 watcher
 
 - [x] 捕获 stdout/stderr 到日志文件。
-- [ ] 窗口检测（GLFW/SDL/LWJGL）或日志阶段标记。
+- [x] 日志阶段标记：`Setting user:` / `lwjgl` / `OpenAL` / 纹理创建 → `launch-stage` 事件。
+- [ ] 窗口检测（GLFW/SDL/LWJGL）作为更可靠的“窗口已出现”信号。
 - [x] 退出码分类：正常/被取消/非零退出；崩溃分析待接。
 - [x] 取消启动：终止进程、清理 watcher、恢复 UI。
-- [ ] 启动进度：准备/校验/Java/参数/natives/进程/窗口。
+- [x] 首页启动进度：阶段文字 + 进度条。
 - [ ] 启动失败时展示可复制的诊断，不直接弹原始异常。
 
 验收：启动中可取消；崩溃能进入分析页；正常退出恢复首页；日志文件可定位。

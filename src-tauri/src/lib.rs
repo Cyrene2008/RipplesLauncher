@@ -20,6 +20,7 @@ pub fn run() {
             commands::set_resource_enabled,
             commands::delete_resources,
             commands::delete_instance,
+            commands::analyze_mods,
             commands::read_log_tail,
             commands::reveal_path,
             commands::open_url,

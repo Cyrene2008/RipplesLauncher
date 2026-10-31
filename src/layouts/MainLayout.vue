@@ -36,7 +36,7 @@ const statusLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在替你整理行囊……'
   if (app.launchState === 'launching') return '门正在轻轻打开……'
   if (app.launchState === 'canceling') return '人家正在把门轻轻合上……'
-  if (app.launchState === 'running') return '故事正在发生'
+  if (app.launchState === 'running') return app.launchStage || '故事正在发生'
   if (app.launchState === 'error') return '有一圈涟漪没有接稳……'
   return '只照顾你电脑里的世界'
 })

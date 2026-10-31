@@ -6,6 +6,7 @@ import type {
   JavaInfo,
   LogTail,
   LaunchResult,
+  ModIssue,
   ResourceEntry,
 } from '@/types'
 import type { SettingsState } from '@/stores/settings'
@@ -69,6 +70,10 @@ export const bridge = {
         return mockResources.filter((item) => item.kind === kind)
       },
     )
+  },
+
+  analyzeMods(gameDir: string): Promise<ModIssue[]> {
+    return call('analyze_mods', { gameDir }, () => [])
   },
 
   setResourceEnabled(gameDir: string, path: string, enabled: boolean): Promise<ResourceEntry> {

@@ -69,6 +69,10 @@ export const mockResources: ResourceEntry[] = [
     size: 1_204_224,
     kind: 'mod',
     description: '本地依赖示例',
+    modId: 'sodium',
+    version: '0.5.11',
+    dependencies: ['fabric-api'],
+    loader: 'fabric',
   },
   {
     name: 'Iris',
@@ -77,5 +81,9 @@ export const mockResources: ResourceEntry[] = [
     size: 2_104_512,
     kind: 'mod',
     description: '本地依赖示例',
+    modId: 'iris',
+    version: '1.7.2',
+    dependencies: ['sodium'],
+    loader: 'fabric',
   },
 ]

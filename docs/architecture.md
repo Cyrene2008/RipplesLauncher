@@ -117,6 +117,7 @@ cancelLaunch(pid)
 | `detect_java` | 扫描 JAVA_HOME、PATH、常见 JDK 目录；执行 `java -XshowSettings:properties -version` | 只读；不执行目标代码 |
 | `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
 | `scan_instance_resources` | 扫描 `mods`/`resourcepacks`/`shaderpacks`/`datapacks`/`saves` | 只读 |
+| `analyze_mods` | 读取本地模组元数据，检查重复 modId、缺失/停用前置、`breaks` 冲突 | 只读 |
 | `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名；路径必须在选中 gameDir 内 | 只改目标文件；同名冲突拒绝；存档拒绝 |
 | `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许选中 gameDir 下的 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
 | `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
@@ -152,7 +153,9 @@ cancelLaunch(pid)
 - 模组：`.jar`、`.jar.disabled`、`.jar.old`；显示名去掉后缀与扩展名。
 - 资源包/光影/数据包：`.zip` 或目录，支持 `.disabled`/`.old`。
 - 存档：只列目录，不提供启停。
-- 描述：资源包读 `pack.mcmeta`；Fabric 模组读 `fabric.mod.json`；Forge 模组尝试读 `META-INF/mods.toml` 的 `description`；否则用“本地模组/资源包/光影/存档”。
+- 描述：资源包读 `pack.mcmeta`；Fabric 模组读 `fabric.mod.json`；Forge 模组 `META-INF/mods.toml`，并兼容 `mcmod.info`、Quilt、LiteLoader。
+- 元数据：modId、版本、加载器、前置、`breaks`、游戏版本范围；只读 zip 中央目录，不执行模组代码。
+- 依赖检查：`analyze_mods` 汇总重复 modId、缺失前置、前置被停用、声明冲突；不联网。
 - 启停：在已知目录内重命名；目标已存在则拒绝；不会删除文件。
 - 批量：前端逐件调用 `set_resource_enabled`，进度写入任务；失败时保留错误信息。
 - 删除：多选后两步确认，`trash` crate 移入系统回收站；只允许已知资源目录。
@@ -171,7 +174,7 @@ cancelLaunch(pid)
 8. **兼容检查**：实例 JSON `javaVersion.majorVersion` 或推断值高于当前 Java major 时拒绝启动，并给出换 Java 的提示；前端也会先提示一次。
 9. **离线 UUID**：`MD5("OfflinePlayer:<name>")`，设置 version/variant 位，格式化为 UUID。
 10. **启动**：`java` + JVM 参数 + mainClass + 游戏参数；工作目录为游戏目录；stdout/stderr 写入 `logs/ripples-<timestamp>.log`；Windows 隐藏控制台；返回 PID/命令/日志路径/警告。
-11. **Watcher**：后台线程用 `try_wait` 轮询；退出时发出 `launch-exit`（PID、退出码、是否取消、日志路径）；`cancel_launch` 通过登记表设置停止标记并 kill 子进程。
+11. **Watcher**：后台线程用 `try_wait` 轮询；退出时发出 `launch-exit`（PID、退出码、是否取消、日志路径）；同时尾随日志，按 `Setting user:`、`lwjgl`、`OpenAL`、纹理创建等标记发出 `launch-stage`；`cancel_launch` 通过登记表设置停止标记并 kill 子进程。
 
 已知限制：
 
@@ -244,6 +247,7 @@ bun run icons:build   # 生成按需 Fluent 图标子集
 bun run typecheck
 bun run build
 cargo check --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml
 bun run tauri:build
 ```
 
@@ -252,6 +256,7 @@ bun run tauri:build
 - `bun run typecheck`：通过。
 - `bun run build`：通过；主包约 235 KB（图标子集优化后）。
 - `cargo check`：通过。
+- `cargo test`：2 个元数据解析测试通过（Fabric / Forge）。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。
 
 ---

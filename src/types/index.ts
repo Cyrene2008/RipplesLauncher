@@ -47,6 +47,20 @@ export interface ResourceEntry {
   size: number
   kind: 'mod' | 'resourcepack' | 'shaderpack' | 'datapack' | 'save'
   description: string
+  modId?: string | null
+  version?: string | null
+  dependencies?: string[]
+  breaks?: string[]
+  gameVersions?: string[]
+  loader?: string | null
+}
+
+export interface ModIssue {
+  kind: 'duplicate' | 'missing-dependency' | 'disabled-dependency' | 'conflict' | string
+  modName: string
+  modId: string | null
+  message: string
+  dependency: string | null
 }
 
 export interface LogTail {
@@ -67,4 +81,10 @@ export interface LaunchExit {
   success: boolean
   canceled: boolean
   logPath: string
+}
+
+export interface LaunchStage {
+  pid: number
+  stage: string
+  progress: number
 }

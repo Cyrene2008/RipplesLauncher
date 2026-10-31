@@ -17,7 +17,7 @@ import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import { useTasksStore } from '@/stores/tasks'
-import type { InstanceSettings, ResourceEntry } from '@/types'
+import type { InstanceSettings, ModIssue, ResourceEntry } from '@/types'
 
 const app = useAppStore()
 const settings = useSettingsStore()
@@ -34,6 +34,8 @@ const tab = ref(initialTab)
 const resources = ref<ResourceEntry[]>([])
 const loadingResources = ref(false)
 const resourceError = ref('')
+const modIssues = ref<ModIssue[]>([])
+const modIssuesLoading = ref(false)
 const togglingPath = ref('')
 const selectedPaths = ref<string[]>([])
 const batchBusy = ref(false)
@@ -159,14 +161,28 @@ async function loadResources(kind: string): Promise<void> {
   resourceError.value = ''
   selectedPaths.value = []
   deleteArmed.value = false
+  if (kind !== 'mod') {
+    modIssues.value = []
+  }
   try {
     resources.value = await bridge.scanInstanceResources(
       instance.value.gameDir,
       kind as ResourceEntry['kind'],
     )
+    if (kind === 'mod') {
+      modIssuesLoading.value = true
+      try {
+        modIssues.value = await bridge.analyzeMods(instance.value.gameDir)
+      } catch {
+        modIssues.value = []
+      } finally {
+        modIssuesLoading.value = false
+      }
+    }
   } catch (error) {
     resourceError.value = error instanceof Error ? error.message : String(error)
     resources.value = []
+    modIssues.value = []
   } finally {
     loadingResources.value = false
   }
@@ -541,6 +557,30 @@ function launch(): void {
           </div>
         </div>
 
+        <FluentCard v-if="tab === 'mod' && modIssues.length" class="mod-issues">
+          <div class="mod-issues-head">
+            <div class="mod-issues-title">
+              <FluentIcon icon="warning-20-regular" :width="17" />
+              人家发现了几件需要留意的事
+            </div>
+            <span class="rl-chip">{{ modIssues.length }} 条</span>
+          </div>
+          <div class="mod-issue-list">
+            <div
+              v-for="(issue, index) in modIssues"
+              :key="`${issue.kind}-${index}`"
+              class="mod-issue"
+              :class="issue.kind"
+            >
+              <span class="mod-issue-dot" />
+              <div class="mod-issue-copy">
+                <strong>{{ issue.modName }}</strong>
+                <span>{{ issue.message }}</span>
+              </div>
+            </div>
+          </div>
+        </FluentCard>
+
         <FluentCard v-if="loadingResources" class="resource-loading">
           <FluentIcon icon="arrow-clockwise-20-regular" :width="18" class="spin" />
           人家正在翻开这些页……
@@ -574,6 +614,12 @@ function launch(): void {
             <div class="resource-copy">
               <div class="resource-name">{{ item.name }}</div>
               <div class="resource-desc">{{ item.description || item.path }}</div>
+              <div v-if="item.modId" class="resource-meta">
+                <span class="rl-mono">{{ item.modId }}</span>
+                <span v-if="item.version">· {{ item.version }}</span>
+                <span v-if="item.loader">· {{ item.loader }}</span>
+                <span v-if="item.dependencies?.length">· 需要 {{ item.dependencies.join('、') }}</span>
+              </div>
             </div>
             <span class="resource-size">{{ formatBytes(item.size) }}</span>
             <button
@@ -860,6 +906,102 @@ function launch(): void {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.mod-issues {
+  margin-bottom: 12px;
+  padding: 16px 18px;
+}
+
+.mod-issues-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.mod-issues-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mod-issue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mod-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.mod-issue-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.mod-issue.missing-dependency,
+.mod-issue.conflict {
+  border-color: rgba(196, 43, 28, 0.15);
+  background: rgba(196, 43, 28, 0.035);
+}
+
+.mod-issue.missing-dependency .mod-issue-dot,
+.mod-issue.conflict .mod-issue-dot {
+  background: #c42b1c;
+}
+
+.mod-issue.duplicate,
+.mod-issue.disabled-dependency {
+  border-color: rgba(199, 131, 34, 0.16);
+  background: rgba(199, 131, 34, 0.04);
+}
+
+.mod-issue.duplicate .mod-issue-dot,
+.mod-issue.disabled-dependency .mod-issue-dot {
+  background: #c78322;
+}
+
+.mod-issue-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mod-issue-copy strong {
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.mod-issue-copy span {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.resource-meta {
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .selected-count {

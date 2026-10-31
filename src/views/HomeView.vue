@@ -201,6 +201,22 @@ function cancel(): void {
                 整理世界
               </FluentButton>
             </div>
+
+            <div
+              v-if="app.launchState === 'running' || app.launchState === 'launching'"
+              class="launch-progress"
+            >
+              <div class="launch-progress-head">
+                <span>{{ app.launchStage || '世界正在醒来' }}</span>
+                <span>{{ app.launchProgress }}%</span>
+              </div>
+              <div class="launch-progress-track">
+                <div
+                  class="launch-progress-fill"
+                  :style="{ width: `${app.launchProgress}%` }"
+                />
+              </div>
+            </div>
           </template>
 
           <div v-else class="empty-inline">
@@ -552,6 +568,38 @@ function cancel(): void {
   height: 42px;
   border-radius: 9px;
   box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.launch-progress {
+  margin-top: 14px;
+}
+
+.launch-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.launch-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-code);
+  overflow: hidden;
+}
+
+.launch-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--accent),
+    color-mix(in srgb, var(--accent) 52%, #ffd4e8)
+  );
+  transition: width 0.3s ease;
 }
 
 .empty-inline {

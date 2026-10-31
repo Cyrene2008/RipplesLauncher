@@ -49,6 +49,28 @@ pub struct ResourceEntry {
     pub size: u64,
     pub kind: String,
     pub description: String,
+    #[serde(default)]
+    pub mod_id: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub breaks: Vec<String>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub loader: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModIssue {
+    pub kind: String,
+    pub mod_name: String,
+    pub mod_id: Option<String>,
+    pub message: String,
+    pub dependency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,4 +114,12 @@ pub struct LaunchExit {
     pub success: bool,
     pub canceled: bool,
     pub log_path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchStage {
+    pub pid: u32,
+    pub stage: String,
+    pub progress: u8,
 }

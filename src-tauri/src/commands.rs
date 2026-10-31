@@ -3,10 +3,12 @@ use crate::instance;
 use crate::java;
 use crate::launch;
 use crate::model::{
-    AppInfo, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult, LogTail,
-    ResourceEntry,
+    AppInfo, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult, LaunchStage,
+    LogTail, ModIssue, ResourceEntry,
 };
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -102,6 +104,11 @@ pub fn delete_instance(game_dir: String, instance_id: String) -> Result<(), Stri
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn analyze_mods(game_dir: String) -> Result<Vec<ModIssue>, String> {
+    instance::analyze_mods(&game_dir)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn read_log_tail(game_dir: String, max_lines: Option<usize>) -> Result<LogTail, String> {
     instance::read_log_tail(&game_dir, max_lines.unwrap_or(240))
 }
@@ -174,8 +181,25 @@ pub fn launch_instance(
     let log_path = result.log_path.clone();
     let app_handle = app.clone();
     thread::spawn(move || {
+        let _ = app_handle.emit(
+            "launch-stage",
+            LaunchStage {
+                pid,
+                stage: "世界正在醒来".to_string(),
+                progress: 15,
+            },
+        );
+        let mut log_offset = 0u64;
+        let mut last_stage = 15u8;
         let mut canceled = false;
         loop {
+            emit_launch_stage(
+                &app_handle,
+                pid,
+                &log_path,
+                &mut log_offset,
+                &mut last_stage,
+            );
             if flag.load(Ordering::Relaxed) {
                 canceled = true;
             }
@@ -217,6 +241,62 @@ pub fn launch_instance(
     });
 
     Ok(result)
+}
+
+fn emit_launch_stage(
+    app: &AppHandle,
+    pid: u32,
+    log_path: &str,
+    offset: &mut u64,
+    last_stage: &mut u8,
+) {
+    let Ok(mut file) = File::open(log_path) else {
+        return;
+    };
+    let Ok(metadata) = file.metadata() else {
+        return;
+    };
+    let length = metadata.len();
+    if length <= *offset {
+        return;
+    }
+    if file.seek(SeekFrom::Start(*offset)).is_err() {
+        return;
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return;
+    }
+    *offset = length;
+
+    let text = String::from_utf8_lossy(&bytes);
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        let (stage, progress) = if lower.contains("setting user:") {
+            ("登录已经交给你", 35)
+        } else if lower.contains("lwjgl") {
+            ("图形窗口正在准备", 58)
+        } else if lower.contains("openal") || lower.contains("soundsystem") {
+            ("声音正在接上", 74)
+        } else if (lower.contains("created") && lower.contains("textures"))
+            || lower.contains("found animation info")
+        {
+            ("世界已经打开", 90)
+        } else {
+            continue;
+        };
+        if progress > *last_stage {
+            *last_stage = progress;
+            let _ = app.emit(
+                "launch-stage",
+                LaunchStage {
+                    pid,
+                    stage: stage.to_string(),
+                    progress,
+                },
+            );
+        }
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

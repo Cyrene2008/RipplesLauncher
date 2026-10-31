@@ -1,6 +1,6 @@
-use crate::model::{InstanceSummary, LogTail, ResourceEntry};
+use crate::model::{InstanceSummary, LogTail, ModIssue, ResourceEntry};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -345,7 +345,19 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
         } else {
             0
         };
-        let description = describe_resource(&path, kind);
+        let metadata = if kind == "mod" {
+            read_mod_metadata(&path)
+        } else {
+            ModMetadata::default()
+        };
+        let description = if kind == "mod" {
+            metadata
+                .description
+                .clone()
+                .unwrap_or_else(|| "本地模组".to_string())
+        } else {
+            describe_resource(&path, kind)
+        };
 
         result.push(ResourceEntry {
             name,
@@ -354,6 +366,12 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
             size,
             kind: kind.to_string(),
             description,
+            mod_id: metadata.id,
+            version: metadata.version,
+            dependencies: metadata.dependencies,
+            breaks: metadata.breaks,
+            game_versions: metadata.game_versions,
+            loader: metadata.loader,
         });
     }
 
@@ -400,14 +418,7 @@ pub fn set_resource_enabled(
 
     if currently_enabled == enabled {
         let (name, state) = resource_name(&raw_name, &path);
-        return Ok(ResourceEntry {
-            name,
-            path: path.to_string_lossy().to_string(),
-            enabled: state,
-            size: resource_size(&path),
-            kind: kind.to_string(),
-            description: describe_resource(&path, kind),
-        });
+        return Ok(build_resource_entry(name, &path, state, kind));
     }
 
     let target = if enabled {
@@ -431,14 +442,37 @@ pub fn set_resource_enabled(
         .map(str::to_string)
         .unwrap_or_else(|| raw_name.clone());
     let (name, state) = resource_name(&target_raw, &target);
-    Ok(ResourceEntry {
+    Ok(build_resource_entry(name, &target, state, kind))
+}
+
+fn build_resource_entry(name: String, path: &Path, enabled: bool, kind: &str) -> ResourceEntry {
+    let metadata = if kind == "mod" {
+        read_mod_metadata(path)
+    } else {
+        ModMetadata::default()
+    };
+    let description = if kind == "mod" {
+        metadata
+            .description
+            .clone()
+            .unwrap_or_else(|| "本地模组".to_string())
+    } else {
+        describe_resource(path, kind)
+    };
+    ResourceEntry {
         name,
-        path: target.to_string_lossy().to_string(),
-        enabled: state,
-        size: resource_size(&target),
+        path: path.to_string_lossy().to_string(),
+        enabled,
+        size: resource_size(path),
         kind: kind.to_string(),
-        description: describe_resource(&target, kind),
-    })
+        description,
+        mod_id: metadata.id,
+        version: metadata.version,
+        dependencies: metadata.dependencies,
+        breaks: metadata.breaks,
+        game_versions: metadata.game_versions,
+        loader: metadata.loader,
+    }
 }
 
 fn strip_disabled_suffix(name: &str) -> Option<String> {
@@ -481,7 +515,9 @@ fn resource_name(raw_name: &str, path: &Path) -> (String, bool) {
 
 fn describe_resource(path: &Path, kind: &str) -> String {
     match kind {
-        "mod" => read_mod_description(path).unwrap_or_else(|| "本地模组".to_string()),
+        "mod" => read_mod_metadata(path)
+            .description
+            .unwrap_or_else(|| "本地模组".to_string()),
         "resourcepack" => read_pack_description(path).unwrap_or_else(|| "本地资源包".to_string()),
         "shaderpack" => "本地光影".to_string(),
         "datapack" => "本地数据包".to_string(),
@@ -514,42 +550,373 @@ fn read_pack_description(path: &Path) -> Option<String> {
     }
 }
 
-fn read_mod_description(path: &Path) -> Option<String> {
+#[derive(Debug, Default, Clone)]
+struct ModMetadata {
+    id: Option<String>,
+    version: Option<String>,
+    description: Option<String>,
+    dependencies: Vec<String>,
+    breaks: Vec<String>,
+    game_versions: Vec<String>,
+    loader: Option<String>,
+}
+
+fn read_mod_metadata(path: &Path) -> ModMetadata {
     if !path.is_file() {
-        return None;
+        return ModMetadata::default();
     }
 
-    if let Some(text) = read_zip_text(path, "fabric.mod.json", 128 * 1024) {
-        if let Ok(json) = serde_json::from_str::<Value>(&text) {
-            if let Some(description) = json.get("description") {
-                let value = match description {
-                    Value::String(value) => non_empty(value),
-                    Value::Object(object) => object
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .and_then(non_empty),
-                    _ => None,
+    if let Some(text) = read_zip_text(path, "fabric.mod.json", 256 * 1024) {
+        if let Some(metadata) = parse_fabric_metadata(&text) {
+            return metadata;
+        }
+    }
+    if let Some(text) = read_zip_text(path, "quilt.mod.json", 256 * 1024) {
+        if let Some(metadata) = parse_quilt_metadata(&text) {
+            return metadata;
+        }
+    }
+    if let Some(text) = read_zip_text(path, "META-INF/mods.toml", 256 * 1024) {
+        if let Some(metadata) = parse_forge_metadata(&text) {
+            return metadata;
+        }
+    }
+    if let Some(text) = read_zip_text(path, "mcmod.info", 256 * 1024) {
+        if let Some(metadata) = parse_mcmod_info(&text) {
+            return metadata;
+        }
+    }
+    if let Some(text) = read_zip_text(path, "litemod.json", 256 * 1024) {
+        if let Some(metadata) = parse_litemod_metadata(&text) {
+            return metadata;
+        }
+    }
+
+    ModMetadata::default()
+}
+
+fn parse_fabric_metadata(text: &str) -> Option<ModMetadata> {
+    let json: Value = serde_json::from_str(text).ok()?;
+    let id = json.get("id")?.as_str()?.to_string();
+    let mut metadata = ModMetadata {
+        id: Some(id),
+        version: json
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        description: json.get("description").and_then(json_text),
+        loader: Some("fabric".to_string()),
+        ..ModMetadata::default()
+    };
+
+    if let Some(depends) = json.get("depends").and_then(Value::as_object) {
+        collect_fabric_dependencies(depends, &mut metadata);
+    }
+    if let Some(breaks) = json.get("breaks").and_then(Value::as_object) {
+        metadata.breaks = breaks.keys().cloned().collect();
+    }
+
+    Some(metadata)
+}
+
+fn parse_quilt_metadata(text: &str) -> Option<ModMetadata> {
+    let json: Value = serde_json::from_str(text).ok()?;
+    let loader = json.get("quilt_loader")?;
+    let id = loader.get("id")?.as_str()?.to_string();
+    let metadata_value = loader.get("metadata");
+    let mut metadata = ModMetadata {
+        id: Some(id),
+        version: loader
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        description: metadata_value
+            .and_then(|value| value.get("description"))
+            .and_then(json_text),
+        loader: Some("quilt".to_string()),
+        ..ModMetadata::default()
+    };
+
+    if let Some(depends) = loader.get("depends") {
+        match depends {
+            Value::Array(items) => {
+                for item in items {
+                    let Some(dep_id) = item.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if dep_id == "minecraft" {
+                        if let Some(versions) = item.get("versions") {
+                            push_json_strings(versions, &mut metadata.game_versions);
+                        }
+                    } else if !is_builtin_dependency(dep_id) {
+                        metadata.dependencies.push(dep_id.to_string());
+                    }
+                }
+            }
+            Value::Object(map) => collect_fabric_dependencies(map, &mut metadata),
+            _ => {}
+        }
+    }
+    if let Some(breaks) = loader.get("breaks") {
+        match breaks {
+            Value::Array(items) => {
+                for item in items {
+                    if let Some(id) = item.get("id").and_then(Value::as_str) {
+                        metadata.breaks.push(id.to_string());
+                    }
+                }
+            }
+            Value::Object(map) => metadata.breaks.extend(map.keys().cloned()),
+            _ => {}
+        }
+    }
+
+    Some(metadata)
+}
+
+fn parse_forge_metadata(text: &str) -> Option<ModMetadata> {
+    let value: toml::Value = toml::from_str(text).ok()?;
+    let mods = value.get("mods")?.as_array()?;
+    let first = mods.first()?;
+    let id = first.get("modId")?.as_str()?.to_string();
+    let version = first
+        .get("version")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.contains("${"))
+        .map(str::to_string);
+    let description = first
+        .get("description")
+        .and_then(|value| value.as_str())
+        .map(str::to_string);
+    let loader = if text.to_lowercase().contains("neoforge") {
+        "neoforge"
+    } else {
+        "forge"
+    };
+    let mut metadata = ModMetadata {
+        id: Some(id),
+        version,
+        description,
+        loader: Some(loader.to_string()),
+        ..ModMetadata::default()
+    };
+
+    if let Some(dependencies) = value.get("dependencies").and_then(|value| value.as_table()) {
+        for (_, entries) in dependencies {
+            let Some(entries) = entries.as_array() else {
+                continue;
+            };
+            for entry in entries {
+                let Some(dep_id) = entry.get("modId").and_then(|value| value.as_str()) else {
+                    continue;
                 };
-                if value.is_some() {
-                    return value;
+                if dep_id == "minecraft" {
+                    if let Some(range) = entry.get("versionRange").and_then(|value| value.as_str())
+                    {
+                        metadata.game_versions.push(range.to_string());
+                    }
+                    continue;
+                }
+                if dep_id.is_empty() || is_builtin_dependency(dep_id) {
+                    continue;
+                }
+                let mandatory = entry
+                    .get("mandatory")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(true);
+                if mandatory {
+                    metadata.dependencies.push(dep_id.to_string());
                 }
             }
         }
     }
 
-    if let Some(text) = read_zip_text(path, "META-INF/mods.toml", 128 * 1024) {
-        for line in text.lines() {
-            let line = line.trim();
-            if let Some(value) = line.strip_prefix("description=") {
-                let value = value.trim().trim_matches('"').trim_matches('\'');
-                if !value.is_empty() {
-                    return Some(value.to_string());
+    Some(metadata)
+}
+
+fn parse_mcmod_info(text: &str) -> Option<ModMetadata> {
+    let json: Value = serde_json::from_str(text).ok()?;
+    let first = json.as_array()?.first()?;
+    let id = first.get("modid")?.as_str()?.to_string();
+    let mut metadata = ModMetadata {
+        id: Some(id),
+        version: first
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        description: first
+            .get("description")
+            .and_then(Value::as_str)
+            .and_then(non_empty),
+        loader: Some("forge".to_string()),
+        ..ModMetadata::default()
+    };
+    if let Some(required) = first.get("requiredMods").and_then(Value::as_array) {
+        for item in required {
+            if let Some(value) = item.as_str() {
+                let dep_id = value.split(':').next().unwrap_or(value);
+                if !is_builtin_dependency(dep_id) {
+                    metadata.dependencies.push(dep_id.to_string());
                 }
             }
         }
     }
+    if let Some(mc_version) = first.get("mcversion").and_then(Value::as_str) {
+        metadata.game_versions.push(mc_version.to_string());
+    }
+    Some(metadata)
+}
 
-    None
+fn parse_litemod_metadata(text: &str) -> Option<ModMetadata> {
+    let json: Value = serde_json::from_str(text).ok()?;
+    let name = json.get("name")?.as_str()?.to_string();
+    let mut metadata = ModMetadata {
+        id: Some(name),
+        version: json
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        description: json
+            .get("description")
+            .and_then(Value::as_str)
+            .and_then(non_empty),
+        loader: Some("liteloader".to_string()),
+        ..ModMetadata::default()
+    };
+    if let Some(mc_version) = json.get("mcversion").and_then(Value::as_str) {
+        metadata.game_versions.push(mc_version.to_string());
+    }
+    Some(metadata)
+}
+
+fn collect_fabric_dependencies(
+    depends: &serde_json::Map<String, Value>,
+    metadata: &mut ModMetadata,
+) {
+    for (key, value) in depends {
+        if key == "minecraft" {
+            push_json_strings(value, &mut metadata.game_versions);
+        } else if !is_builtin_dependency(key) {
+            metadata.dependencies.push(key.clone());
+        }
+    }
+}
+
+fn push_json_strings(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => {
+            if !text.is_empty() {
+                out.push(text.to_string());
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Some(text) = item.as_str() {
+                    if !text.is_empty() {
+                        out.push(text.to_string());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn json_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => non_empty(text),
+        Value::Object(object) => object
+            .get("text")
+            .and_then(Value::as_str)
+            .and_then(non_empty),
+        _ => None,
+    }
+}
+
+fn is_builtin_dependency(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft"
+            | "fabricloader"
+            | "fabric-api"
+            | "fabric_api"
+            | "java"
+            | "forge"
+            | "neoforge"
+            | "quilt_loader"
+            | "quilted_fabric_api"
+    )
+}
+
+pub fn analyze_mods(game_dir: &str) -> Result<Vec<ModIssue>, String> {
+    let entries = scan_resources(game_dir, "mod")?;
+    let mut by_id: HashMap<String, Vec<&ResourceEntry>> = HashMap::new();
+    for entry in &entries {
+        if let Some(id) = entry.mod_id.as_deref() {
+            by_id.entry(id.to_lowercase()).or_default().push(entry);
+        }
+    }
+
+    let mut issues = Vec::new();
+    for (id, group) in &by_id {
+        if group.len() > 1 {
+            issues.push(ModIssue {
+                kind: "duplicate".to_string(),
+                mod_name: group[0].name.clone(),
+                mod_id: Some(id.clone()),
+                message: format!(
+                    "同名模组出现了 {} 次：{}。它们可能会打架。",
+                    group.len(),
+                    group
+                        .iter()
+                        .map(|entry| entry.name.clone())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ),
+                dependency: None,
+            });
+        }
+    }
+
+    for entry in &entries {
+        for dependency in &entry.dependencies {
+            let dependency_key = dependency.to_lowercase();
+            match by_id.get(&dependency_key) {
+                None => issues.push(ModIssue {
+                    kind: "missing-dependency".to_string(),
+                    mod_name: entry.name.clone(),
+                    mod_id: entry.mod_id.clone(),
+                    message: format!("缺少前置：{dependency}。"),
+                    dependency: Some(dependency.clone()),
+                }),
+                Some(group) if group.iter().all(|candidate| !candidate.enabled) => {
+                    issues.push(ModIssue {
+                        kind: "disabled-dependency".to_string(),
+                        mod_name: entry.name.clone(),
+                        mod_id: entry.mod_id.clone(),
+                        message: format!("前置 {dependency} 已安装，但被停用了。"),
+                        dependency: Some(dependency.clone()),
+                    });
+                }
+                _ => {}
+            }
+        }
+
+        for broken in &entry.breaks {
+            if by_id.contains_key(&broken.to_lowercase()) {
+                issues.push(ModIssue {
+                    kind: "conflict".to_string(),
+                    mod_name: entry.name.clone(),
+                    mod_id: entry.mod_id.clone(),
+                    message: format!("它声明与 {broken} 不兼容。"),
+                    dependency: Some(broken.clone()),
+                });
+            }
+        }
+    }
+
+    issues.truncate(80);
+    Ok(issues)
 }
 
 fn read_zip_text(path: &Path, member: &str, limit: u64) -> Option<String> {
@@ -692,4 +1059,50 @@ fn newest_log(logs_dir: &Path) -> Option<PathBuf> {
                 .and_then(|metadata| metadata.modified())
                 .ok()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_fabric_metadata() {
+        let metadata = parse_fabric_metadata(
+            r#"{"id":"sodium","version":"0.5.11","description":"Fast renderer","depends":{"minecraft":">=1.21","fabricloader":">=0.15","fabric-api":"*"}}"#,
+        )
+        .expect("fabric metadata");
+        assert_eq!(metadata.id.as_deref(), Some("sodium"));
+        assert_eq!(metadata.loader.as_deref(), Some("fabric"));
+        assert!(metadata.dependencies.is_empty());
+        assert_eq!(metadata.game_versions, vec![">=1.21"]);
+    }
+
+    #[test]
+    fn parses_forge_metadata() {
+        let text = r#"
+modLoader="javafml"
+loaderVersion="[47,)"
+[[mods]]
+modId="examplemod"
+version="1.0.0"
+displayName="Example"
+description="Example mod"
+[[dependencies.examplemod]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.21)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.examplemod]]
+modId="othermod"
+mandatory=true
+versionRange="[1.0,)"
+ordering="NONE"
+side="BOTH"
+"#;
+        let metadata = parse_forge_metadata(text).expect("forge metadata");
+        assert_eq!(metadata.id.as_deref(), Some("examplemod"));
+        assert_eq!(metadata.dependencies, vec!["othermod"]);
+        assert_eq!(metadata.game_versions, vec!["[1.20.1,1.21)"]);
+    }
 }

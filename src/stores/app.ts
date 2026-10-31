@@ -2,7 +2,14 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { bridge, isTauri } from '@/lib/bridge'
-import type { AppInfo, InstanceSettings, InstanceSummary, JavaInfo, LaunchExit } from '@/types'
+import type {
+  AppInfo,
+  InstanceSettings,
+  InstanceSummary,
+  JavaInfo,
+  LaunchExit,
+  LaunchStage,
+} from '@/types'
 import { useSettingsStore } from './settings'
 
 export const useAppStore = defineStore('app', () => {
@@ -19,6 +26,8 @@ export const useAppStore = defineStore('app', () => {
   const launchState = ref<'idle' | 'preparing' | 'launching' | 'running' | 'canceling' | 'error'>('idle')
   const lastLaunchPid = ref<number | null>(null)
   const lastExit = ref<LaunchExit | null>(null)
+  const launchStage = ref('')
+  const launchProgress = ref(0)
 
   const activeInstance = computed<InstanceSummary | null>(
     () => instances.value.find((item) => item.id === activeInstanceId.value) ?? null,
@@ -80,6 +89,10 @@ export const useAppStore = defineStore('app', () => {
               launchState.value = 'error'
               lastError.value = `世界停下了……退出码 ${payload.code ?? '未知'}。去看看「心跳」里的最后几页，好吗？`
             }
+          })
+          await listen<LaunchStage>('launch-stage', (event) => {
+            launchStage.value = event.payload.stage
+            launchProgress.value = event.payload.progress
           })
         } catch {
           // If the event bridge is unavailable, launch still works; only exit tracking is lost.
@@ -149,6 +162,8 @@ export const useAppStore = defineStore('app', () => {
     }
     launchState.value = 'preparing'
     lastError.value = ''
+    launchStage.value = ''
+    launchProgress.value = 0
     try {
       let overrides: InstanceSettings | null = null
       try {
@@ -222,6 +237,8 @@ export const useAppStore = defineStore('app', () => {
     launchState,
     lastLaunchPid,
     lastExit,
+    launchStage,
+    launchProgress,
     initialize,
     refreshInstances,
     detectJava,
