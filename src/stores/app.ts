@@ -11,10 +11,12 @@ import type {
   LaunchExit,
   LaunchStage,
 } from '@/types'
+import { useAccountStore } from './account'
 import { useSettingsStore } from './settings'
 
 export const useAppStore = defineStore('app', () => {
   const settings = useSettingsStore()
+  const account = useAccountStore()
 
   const appInfo = ref<AppInfo | null>(null)
   const javaList = ref<JavaInfo[]>([])
@@ -191,6 +193,19 @@ export const useAppStore = defineStore('app', () => {
         launchState.value = 'error'
         lastError.value = `这个世界需要 Java ${instance.javaVersion} 以上，当前 Java ${java.major}……换一把更合适的钥匙，好吗？`
         return
+      }
+
+      if (settings.accountMode === 'microsoft') {
+        if (!account.state.connected) {
+          await account.restore(settings.microsoftClientId)
+        }
+        if (!account.state.connected) {
+          launchState.value = 'error'
+          lastError.value =
+            account.error ||
+            '微软会话需要重新登录……去「账号」页把门推开，人家再陪你出发，好吗？'
+          return
+        }
       }
 
       launchState.value = 'launching'

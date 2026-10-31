@@ -36,6 +36,7 @@ pub fn run() {
             commands::cancel_launch,
             commands::begin_microsoft_login,
             commands::poll_microsoft_login,
+            commands::restore_microsoft_login,
             commands::account_state,
             commands::logout_account,
         ])

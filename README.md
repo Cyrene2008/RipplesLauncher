@@ -16,7 +16,7 @@ RipplesLauncher（简称 **RL**）是一个**本地优先、去中心化**的 Mi
 
 - 用 WinUI 3 / Fluent Design 的桌面外壳浏览首页、世界、任务、心跳（日志）、习惯（设置）与关于页；浅粉主题、白色圆角卡片、左侧图标导航。
 - 自动寻找本机 Java，并读取版本、厂商、架构。
-- 账号页：离线 / 微软 / 第三方三条路；微软设备码登录已能走到 XSTS，Minecraft 最后一步等 AppID 白名单；正版与 authlib 启动参数已接。
+- 账号页：离线 / 微软 / 第三方三条路；微软设备码登录已能走到 XSTS，Minecraft 最后一步等 AppID 白名单；正版与 authlib 启动参数已接，刷新令牌存系统凭据库并会自动恢复会话。
 - 每个世界可以单独挑 Java、内存、JVM/游戏参数；启动前会检查 Java 最低版本。
 - 扫描 `%APPDATA%\.minecraft`、用户目录、当前目录或你指定的游戏目录；也可以登记多个游戏目录，一起扫描。
 - 识别原版 / Forge / NeoForge / Fabric / Quilt / OptiFine / LiteLoader 实例。

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   FluentButton,
@@ -9,10 +9,12 @@ import {
   FluentInfoBar,
   FluentTextBox,
 } from 'vue-fluent-widgets'
+import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 
 const app = useAppStore()
+const account = useAccountStore()
 const settings = useSettingsStore()
 const router = useRouter()
 
@@ -83,7 +85,40 @@ const stats = computed(() => [
   },
 ])
 
-const activeInitial = computed(() => (settings.offlineUsername || 'R').slice(0, 1).toUpperCase())
+const microsoftProfile = computed(() =>
+  settings.accountMode === 'microsoft' ? account.state.account : null,
+)
+const microsoftConnected = computed(
+  () => settings.accountMode === 'microsoft' && account.state.connected,
+)
+const displayName = computed(() => {
+  if (microsoftProfile.value) return microsoftProfile.value.name
+  if (settings.accountMode === 'microsoft') return '还没有登录微软账号'
+  return settings.offlineUsername || 'Ripple'
+})
+const activeInitial = computed(() =>
+  (microsoftProfile.value?.name || settings.offlineUsername || 'M').slice(0, 1).toUpperCase(),
+)
+const profileKicker = computed(() =>
+  settings.accountMode === 'microsoft' ? '微软档案' : '本地档案',
+)
+const profileLabel = computed(() => {
+  if (settings.accountMode !== 'microsoft') return '仅本地'
+  if (microsoftConnected.value) return '微软正版'
+  return microsoftProfile.value ? '需要重新登录' : '未登录'
+})
+const profileNote = computed(() => {
+  if (settings.accountMode !== 'microsoft') return '离线启动时用这个名字呼唤你'
+  if (microsoftConnected.value) return '这次启动会用微软账号和已校验的所有权'
+  return microsoftProfile.value
+    ? '微软档案还在，但这次会话需要重新登录'
+    : '去账号页把门推开，或切回离线'
+})
+const skinUrl = computed(() => microsoftProfile.value?.skinUrl || '')
+
+onMounted(() => {
+  void account.refresh()
+})
 
 function relativeTime(seconds: number): string {
   if (!seconds) return '还没有留下痕迹'
@@ -349,21 +384,34 @@ function cancel(): void {
         <FluentCard class="panel profile-panel">
           <div class="panel-head compact">
             <div>
-              <div class="panel-kicker">本地档案</div>
+              <div class="panel-kicker">{{ profileKicker }}</div>
               <h2>只属于你的名字</h2>
             </div>
-            <span class="rl-chip">仅本地</span>
+            <span class="rl-chip" :class="{ accent: microsoftConnected }">{{ profileLabel }}</span>
           </div>
 
           <div class="account-row">
-            <div class="account-avatar">{{ activeInitial }}</div>
+            <div class="account-avatar">
+              <img v-if="skinUrl" :src="skinUrl" alt="" />
+              <span v-else>{{ activeInitial }}</span>
+            </div>
             <div class="account-copy">
-              <div class="account-name">{{ settings.offlineUsername || 'Ripple' }}</div>
-              <div class="account-note">离线启动时用这个名字呼唤你</div>
+              <div class="account-name">{{ displayName }}</div>
+              <div class="account-note">{{ profileNote }}</div>
             </div>
           </div>
 
+          <FluentButton
+            v-if="settings.accountMode === 'microsoft'"
+            variant="secondary"
+            @click="router.push({ name: 'account' })"
+          >
+            <FluentIcon icon="person-20-regular" :width="15" />
+            管理微软账号
+          </FluentButton>
+
           <FluentTextBox
+            v-else
             v-model="settings.offlineUsername"
             placeholder="给自己取一个名字"
             description="这个名字只会留在这台电脑上，不会飘到任何服务器。"
@@ -875,12 +923,20 @@ function cancel(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 700;
   color: #fff;
   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 48%, #ffd4e8));
   box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--accent) 72%, transparent);
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
 }
 
 .account-copy {

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -14,6 +16,8 @@ const MINECRAFT_LOGIN_URL: &str =
 const MINECRAFT_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
 const MINECRAFT_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 const SCOPE: &str = "XboxLive.signin offline_access";
+const KEYRING_SERVICE: &str = "RipplesLauncher";
+const KEYRING_USER: &str = "microsoft-refresh-token";
 
 #[derive(Default, Clone)]
 pub struct AuthRegistry {
@@ -249,7 +253,17 @@ pub async fn poll_login(registry: &AuthRegistry, session_id: &str) -> Result<Log
         .get("access_token")
         .and_then(Value::as_str)
         .ok_or_else(|| "微软没有把 access token 交给人家……".to_string())?;
+    let refresh_token = value
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let (account, minecraft_token, minecraft_expires_in) = complete_chain(access_token).await?;
+    let persist_note = if refresh_token.is_empty() {
+        Some("微软没有给刷新令牌，下次还要再登录一次".to_string())
+    } else {
+        store_refresh_token(refresh_token).err()
+    };
+    let _ = save_account_profile(&account);
     let session = MicrosoftSession {
         account: account.clone(),
         minecraft_token,
@@ -264,33 +278,33 @@ pub async fn poll_login(registry: &AuthRegistry, session_id: &str) -> Result<Log
     Ok(LoginPoll {
         status: "success".to_string(),
         account: Some(account),
-        message: "门开了……欢迎回来，伙伴。".to_string(),
+        message: match persist_note {
+            Some(note) => format!("门开了……不过{note}。"),
+            None => "门开了……欢迎回来，伙伴。".to_string(),
+        },
     })
 }
 
 pub fn account_state(registry: &AuthRegistry) -> AccountState {
-    let Ok(session) = registry.session.lock() else {
+    let current = registry.session.lock().ok().and_then(|session| {
+        session
+            .as_ref()
+            .map(|value| (value.account.clone(), value.expires_at))
+    });
+    if let Some((account, expires_at)) = current {
+        let remaining = expires_at
+            .saturating_duration_since(Instant::now())
+            .as_secs();
         return AccountState {
-            connected: false,
-            account: None,
-            expires_in: 0,
+            connected: remaining > 0,
+            account: Some(account),
+            expires_in: remaining,
         };
-    };
-    let Some(session) = session.as_ref() else {
-        return AccountState {
-            connected: false,
-            account: None,
-            expires_in: 0,
-        };
-    };
-    let remaining = session
-        .expires_at
-        .saturating_duration_since(Instant::now())
-        .as_secs();
+    }
     AccountState {
-        connected: remaining > 0,
-        account: Some(session.account.clone()),
-        expires_in: remaining,
+        connected: false,
+        account: load_account_profile(),
+        expires_in: 0,
     }
 }
 
@@ -299,7 +313,84 @@ pub fn logout(registry: &AuthRegistry) -> Result<(), String> {
         .session
         .lock()
         .map_err(|_| "账号抽屉被谁拿走了……人家暂时打不开。".to_string())? = None;
+    clear_refresh_token();
+    let _ = clear_account_profile();
     Ok(())
+}
+
+pub async fn restore_session(
+    registry: &AuthRegistry,
+    client_id: &str,
+) -> Result<AccountState, String> {
+    let Some(refresh_token) = load_refresh_token() else {
+        return Ok(account_state(registry));
+    };
+    let client_id = client_id.trim();
+    if !looks_like_guid(client_id) {
+        return Err("恢复会话需要正确的 Application (client) ID……".to_string());
+    }
+
+    let response = reqwest::Client::new()
+        .post(TOKEN_URL)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", refresh_token.as_str()),
+            ("scope", SCOPE),
+        ])
+        .send()
+        .await
+        .map_err(|error| format!("人家没能回来接上之前的会话……{error}"))?;
+    let status = response.status().as_u16();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| format!("微软的回信没有读完……{error}"))?;
+    let value: Value =
+        serde_json::from_str(&text).unwrap_or_else(|_| json!({ "errorDescription": text.trim() }));
+
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        if matches!(
+            error,
+            "invalid_grant" | "interaction_required" | "invalid_request"
+        ) {
+            clear_refresh_token();
+            return Ok(account_state(registry));
+        }
+        return Err(format!(
+            "人家没能恢复会话……{}",
+            api_message(&value).unwrap_or_else(|| format!("HTTP {status}"))
+        ));
+    }
+    if status != 200 {
+        return Err(format!(
+            "人家没能恢复会话……{}",
+            api_message(&value).unwrap_or_else(|| format!("HTTP {status}"))
+        ));
+    }
+
+    let access_token = value
+        .get("access_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "微软没有把新的 access token 交给人家……".to_string())?;
+    let next_refresh = value
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| refresh_token.clone());
+    let (account, minecraft_token, minecraft_expires_in) = complete_chain(access_token).await?;
+    let _ = store_refresh_token(&next_refresh);
+    let _ = save_account_profile(&account);
+    let session = MicrosoftSession {
+        account,
+        minecraft_token,
+        expires_at: Instant::now() + Duration::from_secs(minecraft_expires_in),
+    };
+    *registry
+        .session
+        .lock()
+        .map_err(|_| "账号抽屉被谁拿走了……人家暂时放不进去。".to_string())? = Some(session);
+    Ok(account_state(registry))
 }
 
 pub fn launch_credentials(registry: &AuthRegistry) -> Result<LaunchCredentials, String> {
@@ -639,6 +730,55 @@ fn format_uuid(value: &str) -> String {
     }
 }
 
+fn store_refresh_token(token: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        .map_err(|error| format!("系统凭据库没有打开……{error}"))?;
+    entry
+        .set_password(token)
+        .map_err(|error| format!("系统凭据库没有收下令牌……{error}"))
+}
+
+fn load_refresh_token() -> Option<String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()?;
+    entry.get_password().ok().filter(|token| !token.is_empty())
+}
+
+fn clear_refresh_token() {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
+        let _ = entry.delete_credential();
+    }
+}
+
+fn account_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|directory| directory.join("RipplesLauncher").join("account.json"))
+}
+
+fn save_account_profile(profile: &AccountProfile) -> Result<(), String> {
+    let path = account_path().ok_or_else(|| "找不到账号档案的家……".to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("账号档案没有地方住……{error}"))?;
+    }
+    let text = serde_json::to_string_pretty(profile)
+        .map_err(|error| format!("账号档案没有写成文字……{error}"))?;
+    fs::write(&path, text).map_err(|error| format!("账号档案没有放稳……{error}"))
+}
+
+fn load_account_profile() -> Option<AccountProfile> {
+    let path = account_path()?;
+    let text = fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn clear_account_profile() -> Result<(), String> {
+    let Some(path) = account_path() else {
+        return Ok(());
+    };
+    if path.is_file() {
+        fs::remove_file(path).map_err(|error| format!("账号档案没有收好……{error}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,5 +802,15 @@ mod tests {
     fn maps_child_account_error() {
         let message = map_xsts_error(Some(2148916238), &Value::Null);
         assert!(message.contains("家庭组"));
+    }
+
+    #[test]
+    fn keyring_roundtrip() {
+        let entry =
+            keyring::Entry::new("RipplesLauncherTest", "roundtrip").expect("test keyring entry");
+        let value = format!("test-{}", std::process::id());
+        entry.set_password(&value).expect("store test token");
+        assert_eq!(entry.get_password().expect("read test token"), value);
+        let _ = entry.delete_credential();
     }
 }

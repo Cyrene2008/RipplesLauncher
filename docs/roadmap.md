@@ -149,7 +149,7 @@
 ### 3.1 账号
 
 - [x] 离线：用户名、UUID；启动时注入。
-- [x] 微软：设备码 OAuth、XBL/XSTS、Minecraft profile、所有权校验、启动参数；⏳ AppID 白名单、Token 持久化/刷新。
+- [x] 微软：设备码 OAuth、XBL/XSTS、Minecraft profile、所有权校验、启动参数；刷新令牌存 OS 凭据库，启动自动恢复；⏳ AppID 白名单。
 - [x] Authlib/Nide：账号页填写服务器/agent，启动时加 `-javaagent`；⏳ Yggdrasil 登录与令牌。
 - [ ] 皮肤：本地 PNG 校验、皮肤资源包生成、启用/停用。
 - [x] 退出登录/清除会话；⏳ 持久化凭据与隐私说明。

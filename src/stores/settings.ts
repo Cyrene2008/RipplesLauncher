@@ -7,6 +7,10 @@ export type MaterialMode = 'mica' | 'acrylic' | 'solid'
 export type UpdateChannel = 'stable' | 'beta' | 'dev'
 export type AccountMode = 'offline' | 'microsoft' | 'authlib'
 
+// Public client id of the official RipplesLauncher Entra app. It is not a secret.
+// Forks should replace this with their own app registration.
+export const DEFAULT_MICROSOFT_CLIENT_ID = 'f37f822c-34e4-4564-87f8-510ecb0c5dd7'
+
 export interface SettingsState {
   theme: ThemeMode
   accentColor: string
@@ -60,7 +64,7 @@ function freshDefaults(): SettingsState {
     showAdvanced: false,
     offlineUsername: 'Ripple',
     accountMode: 'offline',
-    microsoftClientId: '',
+    microsoftClientId: DEFAULT_MICROSOFT_CLIENT_ID,
     authlibServerUrl: '',
     authlibAgentPath: '',
     backgroundImage: '',
@@ -105,7 +109,9 @@ function normalize(value: Partial<SettingsState>): SettingsState {
         ? value.accountMode
         : 'offline',
     microsoftClientId:
-      typeof value.microsoftClientId === 'string' ? value.microsoftClientId : '',
+      typeof value.microsoftClientId === 'string' && value.microsoftClientId.trim()
+        ? value.microsoftClientId.trim()
+        : DEFAULT_MICROSOFT_CLIENT_ID,
     authlibServerUrl:
       typeof value.authlibServerUrl === 'string' ? value.authlibServerUrl : '',
     authlibAgentPath:

@@ -123,6 +123,18 @@ export const bridge = {
     )
   },
 
+  restoreMicrosoftLogin(clientId: string): Promise<AccountState> {
+    return call(
+      'restore_microsoft_login',
+      { clientId },
+      () => ({
+        connected: false,
+        account: null,
+        expiresIn: 0,
+      }),
+    )
+  },
+
   getAccountState(): Promise<AccountState> {
     return call('account_state', undefined, () => ({
       connected: false,

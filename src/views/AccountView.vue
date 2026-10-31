@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
@@ -49,6 +49,7 @@ const initial = computed(() => {
 })
 
 const sessionLabel = computed(() => {
+  if (account.restoring) return '正在接上之前的会话……'
   if (connected.value) {
     const minutes = Math.ceil(account.state.expiresIn / 60)
     const span = minutes >= 60 ? `${Math.ceil(minutes / 60)} 小时` : `${minutes} 分钟`
@@ -56,6 +57,23 @@ const sessionLabel = computed(() => {
   }
   if (profile.value) return '档案还在，但这次会话需要重新登录'
   return '还没有登录'
+})
+
+const microsoftBlocked = computed(() => {
+  const message = account.error.toLowerCase()
+  return (
+    message.includes('appid') ||
+    message.includes('白名单') ||
+    message.includes('app registration')
+  )
+})
+
+const microsoftStatus = computed(() => {
+  if (connected.value) return '已登录'
+  if (account.restoring) return '恢复中'
+  if (microsoftBlocked.value) return '等白名单'
+  if (profile.value) return '需要重新登录'
+  return '未登录'
 })
 
 async function beginLogin(): Promise<void> {
@@ -103,6 +121,15 @@ async function logout(): Promise<void> {
 
 onMounted(() => {
   void account.refresh()
+  if (settings.accountMode === 'microsoft' && !account.state.connected) {
+    void account.restore(settings.microsoftClientId)
+  }
+})
+
+watch(mode, (value) => {
+  if (value === 'microsoft' && !account.state.connected) {
+    void account.restore(settings.microsoftClientId)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -179,7 +206,9 @@ onBeforeUnmount(() => {
             <h2>Microsoft 正版</h2>
             <p>设备码登录 → Xbox Live → XSTS → 校验所有权。</p>
           </div>
-          <span class="rl-chip warn">等 Mojang 白名单</span>
+          <span class="rl-chip" :class="{ accent: connected, warn: !connected }">
+            {{ microsoftStatus }}
+          </span>
         </div>
 
         <template v-if="profile">
@@ -195,7 +224,7 @@ onBeforeUnmount(() => {
             <FluentButton variant="subtle" size="sm" @click="logout">退出</FluentButton>
           </div>
           <p class="account-hint">
-            现在是本次会话的令牌；重启启动器后需要重新登录。人家下一步会把令牌放进系统凭据库。
+            令牌已经交给系统凭据库；下次打开 RL 时会自动接上。人家只保存刷新令牌，不保存密码。
           </p>
         </template>
 
@@ -226,7 +255,7 @@ onBeforeUnmount(() => {
             clearable
           />
           <p class="account-hint">
-            这是公开标识，不是密码。填 Entra 应用「概述」里的 Application (client) ID；不要填 client secret。
+            官方构建已预填 RL 的公开 client id；也可以换成自己的。它是公开标识，不是密码，不要填 client secret。
           </p>
           <div class="account-actions">
             <FluentButton variant="primary" :disabled="!canBegin" @click="beginLogin">
@@ -248,7 +277,11 @@ onBeforeUnmount(() => {
         <h2>现在的真实状态</h2>
         <ul>
           <li>Microsoft → Xbox Live → XSTS 已经验证通过。</li>
-          <li>Minecraft Services 仍然返回 403，等 Mojang 的 AppID 白名单。</li>
+          <li v-if="connected">Minecraft Services 已经放行；所有权校验通过。</li>
+          <li v-else-if="microsoftBlocked">
+            Minecraft Services 仍然返回 403，等 Mojang 的 AppID 白名单。
+          </li>
+          <li v-else>登录后会校验游戏所有权；白名单状态会在登录时如实显示。</li>
           <li>官方模式会校验游戏所有权；没有所有权就不会放行。</li>
           <li>人家不会借用 PCL2 / Prism 的 client id。</li>
         </ul>

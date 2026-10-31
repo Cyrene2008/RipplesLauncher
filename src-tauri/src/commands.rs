@@ -368,6 +368,14 @@ pub async fn poll_microsoft_login(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn restore_microsoft_login(
+    registry: State<'_, auth::AuthRegistry>,
+    client_id: String,
+) -> Result<auth::AccountState, String> {
+    auth::restore_session(registry.inner(), &client_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn account_state(registry: State<'_, auth::AuthRegistry>) -> auth::AccountState {
     auth::account_state(registry.inner())
 }
