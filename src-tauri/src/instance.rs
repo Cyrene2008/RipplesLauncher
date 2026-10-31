@@ -330,10 +330,19 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
     Ok(result)
 }
 
-pub fn set_resource_enabled(path: &str, enabled: bool) -> Result<ResourceEntry, String> {
-    let path = PathBuf::from(path);
-    if !path.exists() {
-        return Err("这件小东西好像不在原位了……人家找不到它。".to_string());
+pub fn set_resource_enabled(
+    game_dir: &str,
+    path: &str,
+    enabled: bool,
+) -> Result<ResourceEntry, String> {
+    let canonical_game = PathBuf::from(game_dir)
+        .canonicalize()
+        .map_err(|error| format!("人家找不到这个世界的位置……{error}"))?;
+    let path = PathBuf::from(path)
+        .canonicalize()
+        .map_err(|_| "这件小东西好像不在原位了……人家找不到它。".to_string())?;
+    if !path.starts_with(&canonical_game) {
+        return Err("这条路不在这个世界里……人家不敢动它。".to_string());
     }
 
     let parent_name = path
@@ -560,12 +569,17 @@ pub fn delete_instance(game_dir: &str, instance_id: &str) -> Result<(), String> 
     Ok(())
 }
 
-pub fn delete_resources(paths: Vec<String>) -> Result<usize, String> {
+pub fn delete_resources(game_dir: &str, paths: Vec<String>) -> Result<usize, String> {
+    let canonical_game = PathBuf::from(game_dir)
+        .canonicalize()
+        .map_err(|error| format!("人家找不到这个世界的位置……{error}"))?;
     let mut deleted = 0;
     for raw in paths {
-        let path = PathBuf::from(&raw);
-        if !path.exists() {
+        let Ok(path) = PathBuf::from(&raw).canonicalize() else {
             continue;
+        };
+        if !path.starts_with(&canonical_game) {
+            return Err("这条路不在这个世界里……人家不敢动它。".to_string());
         }
         let parent_name = path
             .parent()

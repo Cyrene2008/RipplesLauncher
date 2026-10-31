@@ -116,8 +116,8 @@ cancelLaunch(pid)
 | `detect_java` | 扫描 JAVA_HOME、PATH、常见 JDK 目录；执行 `java -XshowSettings:properties -version` | 只读；不执行目标代码 |
 | `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
 | `scan_instance_resources` | 扫描 `mods`/`resourcepacks`/`shaderpacks`/`datapacks`/`saves` | 只读 |
-| `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名 | 只改目标文件；同名冲突拒绝；存档拒绝 |
-| `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
+| `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名；路径必须在选中 gameDir 内 | 只改目标文件；同名冲突拒绝；存档拒绝 |
+| `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许选中 gameDir 下的 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
 | `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
 | `read_log_tail` | 读取 `logs/latest.log` 或最新 `.log` 的最后 512 KB | 只读 |
 | `reveal_path` | 在文件管理器中打开路径 | 路径必须存在 |

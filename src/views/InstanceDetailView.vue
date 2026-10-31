@@ -116,6 +116,8 @@ function reveal(): void {
 
 async function toggleResource(item: ResourceEntry): Promise<void> {
   if (item.kind === 'save' || togglingPath.value) return
+  const gameDir = instance.value?.gameDir
+  if (!gameDir) return
   togglingPath.value = item.path
   resourceError.value = ''
   try {
@@ -123,7 +125,7 @@ async function toggleResource(item: ResourceEntry): Promise<void> {
       item.enabled = !item.enabled
       return
     }
-    const updated = await bridge.setResourceEnabled(item.path, !item.enabled)
+    const updated = await bridge.setResourceEnabled(gameDir, item.path, !item.enabled)
     const index = resources.value.findIndex((entry) => entry.path === item.path)
     if (index >= 0) {
       resources.value[index] = updated
@@ -166,6 +168,8 @@ function clearSelection(): void {
 
 async function applyBatch(enabled: boolean): Promise<void> {
   if (!selectedPaths.value.length || batchBusy.value) return
+  const gameDir = instance.value?.gameDir
+  if (!gameDir) return
   const paths = [...selectedPaths.value]
   const task = tasks.create(
     enabled ? '把选中的东西放回来' : '把选中的东西收起来',
@@ -190,7 +194,7 @@ async function applyBatch(enabled: boolean): Promise<void> {
     for (const [index, path] of paths.entries()) {
       const item = resources.value.find((entry) => entry.path === path)
       if (!item) continue
-      const updated = await bridge.setResourceEnabled(path, enabled)
+      const updated = await bridge.setResourceEnabled(gameDir, path, enabled)
       const found = resources.value.findIndex((entry) => entry.path === path)
       if (found >= 0) {
         resources.value[found] = updated
@@ -222,6 +226,8 @@ async function deleteBatch(): Promise<void> {
   }
 
   const paths = [...selectedPaths.value]
+  const gameDir = instance.value?.gameDir
+  if (!gameDir) return
   const task = tasks.create(
     '把选中的东西放进回收站',
     `共 ${paths.length} 件`,
@@ -232,7 +238,7 @@ async function deleteBatch(): Promise<void> {
   resourceError.value = ''
   try {
     if (isTauri()) {
-      await bridge.deleteResources(paths)
+      await bridge.deleteResources(gameDir, paths)
     }
     tasks.setStep(task.id, 0, 'done')
     tasks.setStep(task.id, 1, 'done')

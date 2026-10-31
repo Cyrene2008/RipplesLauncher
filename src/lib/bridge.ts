@@ -70,12 +70,12 @@ export const bridge = {
     )
   },
 
-  setResourceEnabled(path: string, enabled: boolean): Promise<ResourceEntry> {
-    return call('set_resource_enabled', { path, enabled })
+  setResourceEnabled(gameDir: string, path: string, enabled: boolean): Promise<ResourceEntry> {
+    return call('set_resource_enabled', { gameDir, path, enabled })
   },
 
-  deleteResources(paths: string[]): Promise<number> {
-    return call('delete_resources', { paths })
+  deleteResources(gameDir: string, paths: string[]): Promise<number> {
+    return call('delete_resources', { gameDir, paths })
   },
 
   deleteInstance(gameDir: string, instanceId: string): Promise<void> {

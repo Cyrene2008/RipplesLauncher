@@ -66,13 +66,17 @@ pub fn scan_instance_resources(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn set_resource_enabled(path: String, enabled: bool) -> Result<ResourceEntry, String> {
-    instance::set_resource_enabled(&path, enabled)
+pub fn set_resource_enabled(
+    game_dir: String,
+    path: String,
+    enabled: bool,
+) -> Result<ResourceEntry, String> {
+    instance::set_resource_enabled(&game_dir, &path, enabled)
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn delete_resources(paths: Vec<String>) -> Result<usize, String> {
-    instance::delete_resources(paths)
+pub fn delete_resources(game_dir: String, paths: Vec<String>) -> Result<usize, String> {
+    instance::delete_resources(&game_dir, paths)
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -49,8 +49,9 @@ export const useAppStore = defineStore('app', () => {
       ])
       appInfo.value = info
       javaList.value = java
-      if (!settings.javaPath && java.length) {
-        settings.javaPath = java[0].path
+      const configuredJava = java.find((item) => item.path === settings.javaPath)
+      if (!configuredJava) {
+        settings.javaPath = java[0]?.path ?? ''
       }
       await refreshInstances()
       if (isTauri()) {
@@ -137,7 +138,9 @@ export const useAppStore = defineStore('app', () => {
         extraJvmArgs: '',
       })
       lastLaunchPid.value = result.pid
-      launchState.value = 'running'
+      if (lastExit.value?.pid !== result.pid) {
+        launchState.value = 'running'
+      }
     } catch (error) {
       launchState.value = 'error'
       lastError.value = error instanceof Error ? error.message : String(error)
