@@ -36,7 +36,7 @@ RipplesLauncher（简称 **RL**）是一个**本地优先、去中心化**的 Mi
 
 > 目前是 **26.0.0 基础骨架**。PCL2 的完整页面矩阵、任务管理、整合包导入导出、崩溃分析、主题/背景/音乐、自更新与账号体系还在路线图里。详见 [功能地图](docs/feature-map.md)、[视觉设计](docs/design.md) 与 [路线图](docs/roadmap.md)。
 
-公开门面 `rl.cyrene.hk` 的部署与交接文档在 [docs/site/rl-cyrene-hk.md](docs/site/rl-cyrene-hk.md)；文案源在 [docs/site/copy.ts](docs/site/copy.ts)。
+公开门面 `rl.cyrene.hk` 的文案源在 [docs/site/copy.ts](docs/site/copy.ts)；部署手册只在本地交接，不放进仓库。
 
 ---
 

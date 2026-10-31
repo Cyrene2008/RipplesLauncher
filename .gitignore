@@ -2,6 +2,9 @@
 /.plan/
 /plan/
 
+# Public-site handoff stays local; deployment details are not published.
+/docs/site/rl-cyrene-hk.md
+
 # JavaScript / frontend build outputs.
 node_modules/
 dist/
