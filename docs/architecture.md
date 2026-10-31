@@ -185,7 +185,7 @@ cancelLaunch(pid)
 - Watcher 只监听进程退出，还没有窗口检测、日志阶段、崩溃分类。
 - Java 兼容只做了基础最低版本，Forge/NeoForge/OptiFine/LiteLoader 特殊范围待补。
 - 没有资源对象完整性校验（只检查索引文件）。
-- 没有账号 Token/皮肤；只有离线。
+- 微软登录已接到启动参数；Mojang AppID 白名单未批；完整 Yggdrasil 登录与本地皮肤待补。
 - 旧版 `minecraftArguments` 只做空白切分，未处理引号。
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。
@@ -206,6 +206,13 @@ cancelLaunch(pid)
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。
 
+### 3.8 账号
+
+- `auth.rs`：Microsoft 设备码 → Xbox Live → XSTS → `login_with_xbox` → `entitlements/mcstore` 所有权校验 → `minecraft/profile`。
+- 刷新令牌写入 OS 凭据库（Windows Credential Manager / macOS Keychain / Linux Secret Service）；`account.json` 只保存名字、UUID、皮肤和 XUID，不保存令牌。
+- 启动时自动用刷新令牌恢复会话；启动器启动前若会话过期，会先恢复再拉起游戏。
+- `launch_instance` 在微软模式下填入 `--uuid`、`--accessToken`、`--userType msa`、`--xuid`；authlib 模式追加 `-javaagent:<jar>=<server>`。
+
 ---
 
 ## 4. 安全与信任边界
@@ -218,11 +225,12 @@ cancelLaunch(pid)
 - 路径：启动与扫描使用 `Path`；natives 使用 `enclosed_name`；资源启停只允许已知子目录。
 - 链接：`open_url` 只允许 http/https；`reveal_path` 要求路径存在。
 - 隐私：设置只存本机；日志只读本地；没有账号上传。
+- 账号：刷新令牌存 OS 凭据库；`account.json` 只含名字/UUID/皮肤/XUID，不含令牌；启动时自动恢复。
 
 ### 4.2 待补
 
 - 配置文件原子写 + 备份 + 迁移日志。
-- 凭据放 OS 密钥库（Windows Credential Manager/DPAPI），配置文件只存引用。
+- 多账号、凭据轮换与迁移；当前只保存一个微软刷新令牌。
 - 自更新签名清单（Ed25519）、SHA-256、原子替换、健康检查、回滚。
 - 统一 canonicalize / 配额 / 符号链接拒绝（整合包导入、natives、资源扫描）。
 - 日志字段白名单与脱敏（未来导出/诊断）。
@@ -237,6 +245,7 @@ cancelLaunch(pid)
 - 设置：`%APPDATA%/RipplesLauncher/settings.json`（Rust 读写；原子替换 + 备份；损坏自动回退）。
 - 实例设置：`%APPDATA%/RipplesLauncher/instances.json`（按 `gameDir::id` 保存 Java/内存/JVM/游戏参数）。
 - 实例显示名/收藏/隐藏：`settings.json` 的 `favoriteInstances` / `hiddenInstances` / `instanceAliases`；只影响涟漪里的称呼，不改磁盘文件夹。
+- 账号档案：`%APPDATA%/RipplesLauncher/account.json`（名字/UUID/皮肤/XUID，不含令牌）。
 - 浏览器预览：回退到 WebView `localStorage`，key `ripples.settings.v2`。
 - 游戏内容：用户自己的目录，RL 只读/重命名/移入回收站。
 - 日志：用户自己的 `logs`。
@@ -248,11 +257,12 @@ cancelLaunch(pid)
 %APPDATA%/RipplesLauncher/
   settings.json        # 非机密设置（已落地）
   instances.json       # 每实例覆盖（已落地）
+  account.json         # 账号档案（不含令牌）
   cache/               # 可重建缓存
   logs/                # 启动器日志（轮换）
 ```
 
-- 机密（未来账号 Token）→ OS 密钥库。
+- 刷新令牌 → OS 凭据库（已落地）；账号档案 → `account.json`（不含令牌）。
 - 写入：临时文件 + 备份 + rename；迁移先写日志，成功后提交。
 - 导入/导出：导出时脱敏，不包含 Token/密码/绝对用户路径。
 

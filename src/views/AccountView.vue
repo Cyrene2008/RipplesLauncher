@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
@@ -130,10 +130,6 @@ watch(mode, (value) => {
   if (value === 'microsoft' && !account.state.connected) {
     void account.restore(settings.microsoftClientId)
   }
-})
-
-onBeforeUnmount(() => {
-  account.dispose()
 })
 </script>
 
