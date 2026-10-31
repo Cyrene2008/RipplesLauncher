@@ -27,7 +27,11 @@ function go(id: string): void {
 <template>
   <div class="settings-shell">
     <SideDock :model-value="active" title="设置" :items="items" @update:model-value="go" />
-    <RouterView />
+    <RouterView v-slot="{ Component }">
+      <Transition name="dock-swap" mode="out-in">
+        <component :is="Component" :key="route.name" />
+      </Transition>
+    </RouterView>
   </div>
 </template>
 

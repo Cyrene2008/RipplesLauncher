@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { gsap } from 'gsap'
 import { FluentButton, FluentIcon, FluentInfoBar } from 'vue-fluent-widgets'
 import cyreneArt from '@/assets/brand/cyrene-256.png'
 import { bridge } from '@/lib/bridge'
@@ -59,6 +60,132 @@ const launchDisabled = computed(
 const artStyle = computed(() => ({
   backgroundImage: `url(${cyreneArt})`,
 }))
+
+interface WorldGeometry {
+  top: number
+  height: number
+  center: number
+  bottom: number
+}
+
+const WORLD_INDICATOR_HEIGHT = 22
+const worldListRef = ref<HTMLElement | null>(null)
+const worldIndicatorRef = ref<HTMLElement | null>(null)
+const worldItemRefs = ref<HTMLElement[]>([])
+let previousWorldGeometry: WorldGeometry | null = null
+let worldResizeObserver: ResizeObserver | null = null
+let worldFrame: number | null = null
+let worldAnimate = false
+
+function setWorldRef(element: Element | null, index: number): void {
+  if (element instanceof HTMLElement) worldItemRefs.value[index] = element
+}
+
+function measureWorld(element: HTMLElement): WorldGeometry | null {
+  const list = worldListRef.value
+  if (!list) return null
+  const listRect = list.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  const center =
+    rect.top - listRect.top + list.scrollTop + rect.height / 2
+  const top = center - WORLD_INDICATOR_HEIGHT / 2
+  return {
+    top,
+    height: WORLD_INDICATOR_HEIGHT,
+    center,
+    bottom: top + WORLD_INDICATOR_HEIGHT,
+  }
+}
+
+function applyWorld(indicator: HTMLElement, geometry: WorldGeometry): void {
+  gsap.set(indicator, { top: geometry.top, height: geometry.height, opacity: 1 })
+}
+
+function syncWorldIndicator(animate: boolean): void {
+  const indicator = worldIndicatorRef.value
+  if (!indicator) return
+  const index = app.instances.findIndex((item) => item.id === app.activeInstanceId)
+  const element = worldItemRefs.value[index]
+  if (!element) {
+    gsap.to(indicator, { opacity: 0, duration: 0.14, ease: 'power2.out' })
+    previousWorldGeometry = null
+    return
+  }
+
+  const next = measureWorld(element)
+  if (!next) return
+  gsap.killTweensOf(indicator)
+
+  if (!previousWorldGeometry || !animate) {
+    applyWorld(indicator, next)
+    previousWorldGeometry = next
+    return
+  }
+
+  if (Math.abs(previousWorldGeometry.center - next.center) < 0.5) {
+    applyWorld(indicator, next)
+    previousWorldGeometry = next
+    return
+  }
+
+  const direction = next.center > previousWorldGeometry.center ? 'down' : 'up'
+  const stretchTop = direction === 'down' ? previousWorldGeometry.top : next.top
+  const stretchBottom =
+    direction === 'down' ? next.bottom : previousWorldGeometry.bottom
+
+  gsap.set(indicator, {
+    top: previousWorldGeometry.top,
+    height: previousWorldGeometry.height,
+    opacity: 1,
+  })
+  gsap
+    .timeline({ defaults: { overwrite: 'auto' } })
+    .to(indicator, {
+      top: stretchTop,
+      height: Math.max(WORLD_INDICATOR_HEIGHT, stretchBottom - stretchTop),
+      duration: 0.14,
+      ease: 'power2.out',
+    })
+    .to(indicator, {
+      top: next.top,
+      height: next.height,
+      duration: 0.17,
+      ease: 'power3.inOut',
+    })
+
+  previousWorldGeometry = next
+}
+
+function scheduleWorldIndicator(animate: boolean): void {
+  worldAnimate = worldAnimate || animate
+  void nextTick(() => {
+    if (worldFrame !== null) return
+    worldFrame = window.requestAnimationFrame(() => {
+      const shouldAnimate = worldAnimate
+      worldAnimate = false
+      worldFrame = null
+      syncWorldIndicator(shouldAnimate)
+    })
+  })
+}
+
+watch(() => app.activeInstanceId, () => scheduleWorldIndicator(true))
+
+onMounted(() => {
+  scheduleWorldIndicator(false)
+  worldResizeObserver = new ResizeObserver(() => scheduleWorldIndicator(false))
+  if (worldListRef.value) {
+    worldResizeObserver.observe(worldListRef.value)
+    worldListRef.value.addEventListener('scroll', () => scheduleWorldIndicator(false))
+  }
+  void document.fonts?.ready.then(() => scheduleWorldIndicator(false))
+})
+
+onBeforeUnmount(() => {
+  if (worldFrame !== null) window.cancelAnimationFrame(worldFrame)
+  worldResizeObserver?.disconnect()
+  if (worldIndicatorRef.value) gsap.killTweensOf(worldIndicatorRef.value)
+})
 
 function selectInstance(id: string): void {
   app.setActiveInstance(id)
@@ -122,10 +249,12 @@ onMounted(() => {
         <button type="button" class="world-manage" @click="openInstances">整理</button>
       </div>
 
-      <div class="world-list">
+      <div ref="worldListRef" class="world-list">
+        <span ref="worldIndicatorRef" class="world-indicator" aria-hidden="true" />
         <button
-          v-for="instance in app.instances"
+          v-for="(instance, index) in app.instances"
           :key="instance.id"
+          :ref="(element) => setWorldRef(element as Element | null, index)"
           type="button"
           class="world-item"
           :class="{ active: instance.id === app.activeInstanceId }"
@@ -138,7 +267,6 @@ onMounted(() => {
             <strong>{{ instance.name }}</strong>
             <span>{{ instance.version }} · {{ instance.loader }} · {{ instance.modCount }} Mod</span>
           </span>
-          <span class="world-bar" />
         </button>
 
         <div v-if="!app.instances.length" class="world-empty">
@@ -170,6 +298,8 @@ onMounted(() => {
       <div class="stage-art" :style="artStyle" aria-hidden="true" />
       <div class="stage-glow" aria-hidden="true" />
 
+      <Transition name="world-swap" mode="out-in">
+        <div :key="app.activeInstanceId || 'empty'" class="stage-content">
       <template v-if="active">
         <div class="stage-top">
           <span class="stage-kicker">RIPPLES LAUNCHER · 现在出发</span>
@@ -261,6 +391,8 @@ onMounted(() => {
           </FluentButton>
         </div>
       </template>
+        </div>
+      </Transition>
 
       <FluentInfoBar
         v-if="app.lastError"
@@ -295,7 +427,6 @@ onMounted(() => {
   border-radius: 18px;
   background: color-mix(in srgb, var(--bg-card-solid) 76%, transparent);
   box-shadow: var(--shadow-8);
-  backdrop-filter: blur(22px);
 }
 
 .world-head {
@@ -335,6 +466,7 @@ onMounted(() => {
 }
 
 .world-list {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -342,6 +474,18 @@ onMounted(() => {
   gap: 3px;
   overflow-y: auto;
   padding-right: 2px;
+}
+
+.world-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .world-item {
@@ -366,18 +510,8 @@ onMounted(() => {
   background: transparent;
 }
 
-.world-bar {
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 2px;
-  background: transparent;
-}
-
-.world-item.active .world-bar {
-  background: var(--accent);
+.world-item.active .world-copy strong {
+  color: var(--accent);
 }
 
 .world-icon {
@@ -530,15 +664,14 @@ onMounted(() => {
 
 .stage-art {
   position: absolute;
-  right: -20px;
-  bottom: -30px;
-  width: 420px;
-  height: 420px;
+  right: 26px;
+  bottom: 26px;
+  width: 200px;
+  height: 200px;
   background-size: contain;
   background-repeat: no-repeat;
-  background-position: bottom right;
-  opacity: 0.12;
-  filter: blur(0.5px);
+  background-position: center;
+  opacity: 0.18;
   pointer-events: none;
 }
 
@@ -561,6 +694,32 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+}
+
+.stage-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.world-swap-enter-active,
+.world-swap-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.world-swap-enter-from {
+  opacity: 0;
+  transform: translateX(10px);
+}
+
+.world-swap-leave-to {
+  opacity: 0;
+  transform: translateX(-8px);
 }
 
 .stage-kicker {
@@ -759,9 +918,9 @@ onMounted(() => {
   }
 
   .stage-art {
-    width: 300px;
-    height: 300px;
-    opacity: 0.1;
+    width: 140px;
+    height: 140px;
+    opacity: 0.14;
   }
 }
 </style>

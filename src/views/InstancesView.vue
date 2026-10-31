@@ -8,7 +8,7 @@ import {
   FluentEmptyState,
   FluentIcon,
   FluentInfoBar,
-  FluentSelect,
+  FluentComboBox,
   FluentTextBox,
 } from 'vue-fluent-widgets'
 import SegmentedControl from '@/components/SegmentedControl.vue'
@@ -207,7 +207,7 @@ const emptyDescription = computed(() => {
 })
 
 function relativeTime(seconds: number): string {
-  if (!seconds) return '还没有留下痕迹'
+  if (!seconds) return '还没有启动记录'
   const diff = Math.max(0, Date.now() / 1000 - seconds)
   if (diff < 60) return '刚刚'
   if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
@@ -552,9 +552,9 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
     <div class="folder-bar">
       <div class="folder-picker">
         <span class="folder-label">游戏文件夹</span>
-        <FluentSelect
+        <FluentComboBox
           v-model="folderFilter"
-          :options="folderOptions"
+          :items="folderOptions"
           class="folder-select"
           aria-label="游戏文件夹"
         />
@@ -649,7 +649,7 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
         </div>
 
         <div class="instance-meta">
-          <span class="meta-time">{{ relativeTime(instance.lastModified) }}</span>
+          <span class="meta-time">{{ relativeTime(instance.lastLaunched) }}</span>
           <div class="instance-actions" @click.stop>
             <button
               class="icon-action"
@@ -1129,3 +1129,4 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
   }
 }
 </style>
+

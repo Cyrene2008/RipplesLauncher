@@ -32,6 +32,7 @@ const hasBackground = computed(() => Boolean(backgroundUrl.value))
 const shellStyle = computed(() => ({
   '--app-bg-image': backgroundUrl.value ? `url("${backgroundUrl.value}")` : 'none',
   '--app-bg-opacity': String(settings.backgroundOpacity / 100),
+  '--app-window-opacity': String(settings.backgroundOpacity / 100),
   '--app-bg-blur': `${settings.backgroundBlur}px`,
 }))
 
@@ -140,10 +141,14 @@ const statusLabel = computed(() => {
   height: 100vh;
   min-height: 0;
   overflow: hidden;
-  background:
+  background-color: color-mix(
+    in srgb,
+    var(--bg-base) calc(var(--app-window-opacity, 0.7) * 100%),
+    transparent
+  );
+  background-image:
     radial-gradient(circle at 18% -12%, rgba(232, 93, 158, 0.08), transparent 42%),
-    radial-gradient(circle at 100% 0%, rgba(199, 125, 255, 0.05), transparent 34%),
-    var(--bg-base);
+    radial-gradient(circle at 100% 0%, rgba(199, 125, 255, 0.05), transparent 34%);
 }
 
 .app-shell::before {
@@ -193,13 +198,27 @@ const statusLabel = computed(() => {
 }
 
 .app-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
+  isolation: isolate;
+}
+
+.app-body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg-base) 10%, transparent);
+  backdrop-filter: blur(20px);
 }
 
 .app-body > * {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
 }

@@ -6,7 +6,6 @@ import {
   FluentComboBox,
   FluentIcon,
   FluentInfoBar,
-  FluentSelect,
   FluentSettingsCard,
   FluentSlider,
   FluentTextBox,
@@ -278,14 +277,14 @@ function findJava(): void {
       icon="layer-20-regular"
       class="full-card"
     >
-      <FluentSelect v-model="material" :options="materialOptions" />
+      <FluentComboBox v-model="material" :items="materialOptions" />
     </FluentSettingsCard>
 
     <div id="settings-media" class="section-title">世界的样子与声音</div>
 
     <FluentSettingsCard
       title="背景图"
-      description="从本机挑一张图片；下面的“窗口不透明度”只影响这张背景图，不会让整个界面变透明。"
+      description="从本机挑一张图片；下面的“窗口不透明度”会让背景层一起变淡，内容卡片仍然清晰。"
       icon="image-20-regular"
       class="full-card"
     >
@@ -457,7 +456,7 @@ function findJava(): void {
       icon="arrow-download-20-regular"
       class="full-card"
     >
-      <FluentSelect v-model="downloadThreadsModel" :options="downloadThreadOptions" />
+      <FluentComboBox v-model="downloadThreadsModel" :items="downloadThreadOptions" />
     </FluentSettingsCard>
 
     <div id="settings-name" class="section-title">你的名字</div>
@@ -486,7 +485,7 @@ function findJava(): void {
         description="人家只会更新自己，不会碰你的世界。"
         icon="arrow-sync-20-regular"
       >
-        <FluentSelect v-model="updateChannel" :options="channelOptions" />
+        <FluentComboBox v-model="updateChannel" :items="channelOptions" />
       </FluentSettingsCard>
 
       <FluentSettingsCard
@@ -531,7 +530,7 @@ function findJava(): void {
       icon="document-20-regular"
       class="full-card"
     >
-      <FluentSelect v-model="modFileNameModel" :options="modFileNameOptions" />
+      <FluentComboBox v-model="modFileNameModel" :items="modFileNameOptions" />
     </FluentSettingsCard>
 
     <div class="settings-footnote">
@@ -746,3 +745,4 @@ function findJava(): void {
   }
 }
 </style>
+

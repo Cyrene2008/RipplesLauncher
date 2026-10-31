@@ -27,6 +27,7 @@ pub async fn install(
         "fabric" => "fabric",
         "quilt" => "quilt",
         "forge" => "forge",
+        "neoforge" => "neoforge",
         _ => return Err("这个加载器还没有接上……".to_string()),
     };
     let version_id = format!("{game_version}-{kind}");
@@ -112,6 +113,10 @@ async fn install_inner(
 
     if kind == "forge" {
         return install_forge(app, flag, task_id, &game_dir, game_version, java_path).await;
+    }
+
+    if kind == "neoforge" {
+        return install_neoforge(app, flag, task_id, &game_dir, game_version, java_path).await;
     }
 
     emit(
@@ -285,6 +290,193 @@ async fn install_inner(
         "done",
     );
     Ok(())
+}
+
+async fn install_neoforge(
+    app: &AppHandle,
+    flag: &AtomicBool,
+    task_id: &str,
+    game_dir: &Path,
+    game_version: &str,
+    java_path: &str,
+) -> Result<(), String> {
+    if java_path.trim().is_empty() || !Path::new(java_path).is_file() {
+        return Err("NeoForge 安装器需要一把本机的 Java……去设置里挑一个，好吗？".to_string());
+    }
+
+    let mut parts = game_version.split('.');
+    if parts.next() != Some("1") {
+        return Err("NeoForge 暂时只认 1.x 的游戏版本……".to_string());
+    }
+    let minor = parts.next().unwrap_or("0");
+    let patch = parts.next().unwrap_or("0");
+    let prefix = format!("{minor}.{patch}.");
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(120))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|error| format!("网络没有准备好……{error}"))?;
+
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在查 NeoForge 版本",
+        0,
+        0,
+        0,
+        1,
+        "preparing",
+    );
+    let metadata = client
+        .get("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml")
+        .send()
+        .await
+        .map_err(|error| format!("NeoForge 版本列表没有连上……{error}"))?
+        .error_for_status()
+        .map_err(|error| format!("NeoForge 版本列表暂时没有回应……{error}"))?
+        .text()
+        .await
+        .map_err(|error| format!("NeoForge 版本列表读不懂……{error}"))?;
+
+    let mut versions: Vec<String> = metadata
+        .split("<version>")
+        .skip(1)
+        .filter_map(|part| part.split("</version>").next())
+        .map(str::trim)
+        .filter(|value| value.starts_with(&prefix))
+        .map(str::to_string)
+        .collect();
+    versions.sort_by_key(|value| version_key(value));
+    let version = versions
+        .last()
+        .ok_or_else(|| format!("NeoForge 还没有为 {game_version} 准备安装器……"))?;
+
+    if flag.load(Ordering::Relaxed) {
+        return Err("CANCELED".to_string());
+    }
+
+    let installer_url = format!(
+        "https://maven.neoforged.net/releases/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar"
+    );
+    let installer = std::env::temp_dir().join(format!("ripples-neoforge-{task_id}.jar"));
+    let response = client
+        .get(&installer_url)
+        .send()
+        .await
+        .map_err(|error| format!("NeoForge 安装器没有下载下来……{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "NeoForge 安装器暂时没有回应……（HTTP {}）",
+            response.status().as_u16()
+        ));
+    }
+    let total = response.content_length().unwrap_or(0);
+    let mut output =
+        File::create(&installer).map_err(|error| format!("NeoForge 安装器没有打开……{error}"))?;
+    let mut stream = response.bytes_stream();
+    let mut done = 0u64;
+    let mut last = Instant::now() - Duration::from_secs(2);
+    while let Some(chunk) = stream.next().await {
+        if flag.load(Ordering::Relaxed) {
+            drop(output);
+            let _ = fs::remove_file(&installer);
+            return Err("CANCELED".to_string());
+        }
+        let chunk = chunk.map_err(|error| format!("NeoForge 安装器下载中断……{error}"))?;
+        output
+            .write_all(&chunk)
+            .map_err(|error| format!("NeoForge 安装器没有写成……{error}"))?;
+        done += chunk.len() as u64;
+        if last.elapsed() >= Duration::from_millis(220) {
+            last = Instant::now();
+            emit(
+                app,
+                task_id,
+                game_version,
+                "正在下载 NeoForge 安装器",
+                done,
+                total,
+                0,
+                1,
+                "downloading",
+            );
+        }
+    }
+    output.flush().map_err(|error| error.to_string())?;
+    drop(output);
+
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在运行 NeoForge 安装器",
+        total,
+        total,
+        0,
+        1,
+        "downloading",
+    );
+    let result = Command::new(java_path)
+        .arg("-jar")
+        .arg(&installer)
+        .arg("--installClient")
+        .current_dir(game_dir)
+        .output();
+    let _ = fs::remove_file(&installer);
+    let output = result.map_err(|error| format!("NeoForge 安装器没有跑起来……{error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail = stderr
+            .chars()
+            .rev()
+            .take(700)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect::<String>();
+        return Err(format!(
+            "NeoForge 安装器没有完成……{}",
+            if tail.trim().is_empty() {
+                format!("退出码 {:?}", output.status.code())
+            } else {
+                tail
+            }
+        ));
+    }
+
+    let created = fs::read_dir(game_dir.join("versions"))
+        .map_err(|error| format!("版本文件夹没有读出来……{error}"))?
+        .flatten()
+        .any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            name.contains("neoforge") && name.contains(&version.to_lowercase())
+        });
+    if !created {
+        return Err("NeoForge 安装器跑完了，但人家没有找到新版本文件夹……".to_string());
+    }
+    emit(
+        app,
+        task_id,
+        game_version,
+        "NeoForge 已经准备好了",
+        total,
+        total,
+        1,
+        1,
+        "done",
+    );
+    Ok(())
+}
+
+fn version_key(value: &str) -> Vec<u64> {
+    value
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse::<u64>().ok())
+        .collect()
 }
 
 struct LibraryTarget {

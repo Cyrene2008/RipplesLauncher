@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { convertFileSrc } from '@tauri-apps/api/core'
 import {
   FluentButton,
   FluentCard,
@@ -277,7 +278,7 @@ function formatBytes(bytes: number): string {
 }
 
 function relativeTime(seconds: number): string {
-  if (!seconds) return '还没有留下痕迹'
+  if (!seconds) return '还没有启动记录'
   const diff = Math.max(0, Date.now() / 1000 - seconds)
   if (diff < 60) return '刚刚'
   if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
@@ -285,10 +286,28 @@ function relativeTime(seconds: number): string {
   return `${Math.floor(diff / 86400)} 天前`
 }
 
+function resourceIcon(icon?: string): string {
+  if (!icon) return ''
+  if (/^(data:|https?:|asset:|blob:)/i.test(icon)) return icon
+  return isTauri() ? convertFileSrc(icon) : icon
+}
+
 function reveal(): void {
   if (instance.value) {
     void bridge.revealPath(instance.value.contentDir || instance.value.gameDir)
   }
+}
+
+function downloadMods(): void {
+  if (!instance.value) return
+  void router.push({
+    path: '/download',
+    query: {
+      tab: 'mod',
+      gameVersion: instance.value.version,
+      loader: instance.value.loader.toLowerCase(),
+    },
+  })
 }
 
 async function toggleResource(item: ResourceEntry): Promise<void> {
@@ -465,6 +484,10 @@ function launch(): void {
           </div>
         </div>
         <div class="detail-actions">
+          <FluentButton variant="secondary" @click="downloadMods">
+            <FluentIcon icon="arrow-download-20-regular" :width="16" />
+            下载 Mod
+          </FluentButton>
           <FluentButton variant="secondary" @click="reveal">
             <FluentIcon icon="folder-20-regular" :width="16" />
             去看看
@@ -508,7 +531,7 @@ function launch(): void {
               </div>
               <div class="overview-row">
                 <span>上次有人来过</span>
-                <strong>{{ relativeTime(instance.lastModified) }}</strong>
+                <strong>{{ relativeTime(instance.lastLaunched) }}</strong>
               </div>
             </div>
           </FluentCard>
@@ -685,7 +708,9 @@ function launch(): void {
               @change="toggleSelect(item.path)"
             />
             <div class="resource-icon">
+              <img v-if="item.icon" :src="resourceIcon(item.icon)" alt="" loading="lazy" />
               <FluentIcon
+                v-else
                 :icon="
                   item.kind === 'shaderpack'
                     ? 'sparkle-20-regular'
@@ -1149,7 +1174,6 @@ function launch(): void {
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: color-mix(in srgb, var(--bg-card-solid) 88%, transparent);
-  backdrop-filter: blur(18px);
   box-shadow: var(--shadow-4);
   flex-wrap: wrap;
 }
@@ -1203,9 +1227,16 @@ function launch(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: var(--rl-accent-soft);
   color: var(--accent);
   flex-shrink: 0;
+}
+
+.resource-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .resource-copy {

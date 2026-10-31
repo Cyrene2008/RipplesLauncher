@@ -38,6 +38,8 @@ function openFeedback(): void {
         <p>这里放着说明书、工具和一点关于她的事。</p>
       </header>
 
+      <Transition name="dock-swap" mode="out-in">
+        <div :key="active" class="more-section">
       <template v-if="active === 'help'">
         <div class="card-grid">
           <FluentCard class="help-card">
@@ -124,6 +126,8 @@ function openFeedback(): void {
           </FluentButton>
         </FluentCard>
       </template>
+        </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -143,6 +147,12 @@ function openFeedback(): void {
   overflow-x: hidden;
   overflow-y: auto;
   padding: 28px 32px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.more-section {
   display: flex;
   flex-direction: column;
   gap: 18px;

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   FluentButton,
   FluentCard,
   FluentIcon,
   FluentInfoBar,
-  FluentSelect,
+  FluentComboBox,
   FluentTextBox,
 } from 'vue-fluent-widgets'
 import SideDock from '@/components/SideDock.vue'
@@ -21,6 +21,7 @@ const app = useAppStore()
 const downloads = useDownloadStore()
 const settings = useSettingsStore()
 const router = useRouter()
+const route = useRoute()
 
 const categories = [
   { id: 'vanilla', label: '原版游戏', icon: 'globe-20-regular' },
@@ -42,7 +43,7 @@ const catalogLoading = ref(false)
 const catalogError = ref('')
 const selectedVersion = ref<VersionSummary | null>(null)
 const selectedLoader = ref('vanilla')
-const openGroups = ref<string[]>(['release'])
+const openGroups = ref<string[]>([])
 
 const installLoaderOptions = [
   { id: 'vanilla', label: '原版', description: '只安装 Mojang 官方文件', icon: 'globe-20-regular' },
@@ -111,7 +112,6 @@ const typeOptions = [
 const category = computed(() => categories.find((item) => item.id === active.value) ?? categories[0])
 const isVanilla = computed(() => active.value === 'vanilla')
 const showLoader = computed(() => active.value === 'mod' || active.value === 'modpack')
-const activeInstance = computed(() => app.activeInstance)
 
 const latestRelease = computed<VersionSummary | undefined>(() =>
   catalog.value?.versions.find((version) => version.id === catalog.value?.latestRelease),
@@ -322,20 +322,17 @@ watch(active, (value) => {
   }
 })
 
-watch(
-  activeInstance,
-  (instance) => {
-    if (!instance) return
-    if (!gameVersion.value) gameVersion.value = instance.version
-    const name = instance.loader.toLowerCase()
-    if (!loader.value && ['fabric', 'forge', 'neoforge', 'quilt'].includes(name)) {
-      loader.value = name
-    }
-  },
-  { immediate: true },
-)
-
 onMounted(() => {
+  if (typeof route.query.gameVersion === 'string') {
+    gameVersion.value = route.query.gameVersion
+  }
+  if (typeof route.query.loader === 'string') {
+    loader.value = route.query.loader
+  }
+  const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (categories.some((item) => item.id === tab)) {
+    active.value = tab
+  }
   void loadCatalog()
   void downloads.initialize()
 })
@@ -536,19 +533,21 @@ const categoryLead = computed(() => {
                   :width="16"
                 />
               </button>
-              <div v-if="groupOpen(group.id)" class="version-list">
-                <button
-                  v-for="version in group.items"
-                  :key="version.id"
-                  type="button"
-                  class="version-row"
-                  @click="selectVersion(version)"
-                >
-                  <span class="version-id">{{ version.id }}</span>
-                  <span class="version-date">{{ formatDateTime(version.releaseTime) }}</span>
-                  <FluentIcon icon="chevron-right-20-regular" :width="14" />
-                </button>
-              </div>
+              <Transition name="version-fold">
+                <div v-if="groupOpen(group.id)" class="version-list">
+                  <button
+                    v-for="version in group.items"
+                    :key="version.id"
+                    type="button"
+                    class="version-row"
+                    @click="selectVersion(version)"
+                  >
+                    <span class="version-id">{{ version.id }}</span>
+                    <span class="version-date">{{ formatDateTime(version.releaseTime) }}</span>
+                    <FluentIcon icon="chevron-right-20-regular" :width="14" />
+                  </button>
+                </div>
+              </Transition>
             </FluentCard>
           </div>
 
@@ -570,11 +569,16 @@ const categoryLead = computed(() => {
           <div class="search-grid">
             <label class="search-field">
               <span>名称</span>
-              <FluentTextBox v-model="search" placeholder="想找什么？" clearable @keyup.enter="runSearch" />
+              <FluentTextBox
+                v-model="search"
+                placeholder="例如：车万女仆 / Sodium"
+                clearable
+                @keyup.enter="runSearch"
+              />
             </label>
             <label class="search-field">
               <span>来源</span>
-              <FluentSelect v-model="source" :options="sourceOptions" />
+              <FluentComboBox v-model="source" :items="sourceOptions" />
             </label>
             <label class="search-field">
               <span>版本</span>
@@ -582,11 +586,11 @@ const categoryLead = computed(() => {
             </label>
             <label v-if="showLoader" class="search-field">
               <span>加载器</span>
-              <FluentSelect v-model="loader" :options="loaderOptions" />
+              <FluentComboBox v-model="loader" :items="loaderOptions" />
             </label>
             <label v-if="active === 'mod'" class="search-field">
               <span>类型</span>
-              <FluentSelect v-model="type" :options="typeOptions" />
+              <FluentComboBox v-model="type" :items="typeOptions" />
             </label>
           </div>
           <div class="search-actions">
@@ -1113,7 +1117,30 @@ const categoryLead = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 420px;
   margin-top: 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.version-fold-enter-active,
+.version-fold-leave-active {
+  transition:
+    max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+  overflow: hidden;
+}
+
+.version-fold-enter-from,
+.version-fold-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+
+.version-fold-enter-to,
+.version-fold-leave-from {
+  max-height: 420px;
+  opacity: 1;
 }
 
 .version-row {
@@ -1290,7 +1317,10 @@ const categoryLead = computed(() => {
 
 .search-field :deep(.fluent-text-box),
 .search-field :deep(.fluent-select-wrapper),
-.search-field :deep(.fluent-select) {
+.search-field :deep(.fluent-select),
+.search-field :deep(.fluent-combo-box),
+.search-field :deep(.combo-box-container),
+.search-field :deep(.combo-box-field) {
   width: 100%;
   min-width: 0;
 }
@@ -1541,3 +1571,4 @@ const categoryLead = computed(() => {
   }
 }
 </style>
+

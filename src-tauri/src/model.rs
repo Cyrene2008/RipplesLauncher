@@ -38,6 +38,7 @@ pub struct InstanceSummary {
     pub shader_pack_count: usize,
     pub save_count: usize,
     pub last_modified: u64,
+    pub last_launched: u64,
     pub has_assets: bool,
     pub java_version: u32,
 }
@@ -52,11 +53,15 @@ pub struct ResourceEntry {
     pub kind: String,
     pub description: String,
     #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
     pub mod_id: Option<String>,
     #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub provides: Vec<String>,
     #[serde(default)]
     pub breaks: Vec<String>,
     #[serde(default)]

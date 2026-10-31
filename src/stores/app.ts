@@ -131,7 +131,9 @@ export const useAppStore = defineStore('app', () => {
           })
         }
       }
-      const result = [...merged.values()].sort((a, b) => b.lastModified - a.lastModified)
+      const result = [...merged.values()].sort(
+    (a, b) => (b.lastLaunched || b.lastModified) - (a.lastLaunched || a.lastModified),
+  )
       instances.value = result
       if (!activeInstanceId.value || !result.some((item) => item.id === activeInstanceId.value)) {
         activeInstanceId.value = result[0]?.id ?? ''

@@ -30,6 +30,7 @@ export interface InstanceSummary {
   shaderPackCount: number
   saveCount: number
   lastModified: number
+  lastLaunched: number
   hasAssets: boolean
   javaVersion: number
 }
@@ -49,9 +50,11 @@ export interface ResourceEntry {
   size: number
   kind: 'mod' | 'resourcepack' | 'shaderpack' | 'datapack' | 'save'
   description: string
+  icon?: string
   modId?: string | null
   version?: string | null
   dependencies?: string[]
+  provides?: string[]
   breaks?: string[]
   gameVersions?: string[]
   loader?: string | null

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
   FluentCard,
+  FluentComboBox,
   FluentIcon,
   FluentInfoBar,
-  FluentSelect,
   FluentTextBox,
 } from 'vue-fluent-widgets'
 import SegmentedControl from '@/components/SegmentedControl.vue'
@@ -254,7 +254,7 @@ async function chooseDirectory(): Promise<void> {
     return
   }
   try {
-    const selected = await open({
+    const selected = await openDialog({
       directory: true,
       multiple: false,
       title: '选择安装目录',
@@ -389,9 +389,9 @@ async function install(): Promise<void> {
               </div>
 
               <div v-if="targetMode === 'instance'" class="target-row">
-                <FluentSelect
+                <FluentComboBox
                   v-model="targetInstanceId"
-                  :options="instanceOptions"
+                  :items="instanceOptions"
                   placeholder="选择一个世界"
                 />
               </div>

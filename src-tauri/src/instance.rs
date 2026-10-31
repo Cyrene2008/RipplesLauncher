@@ -2,9 +2,10 @@ use crate::model::{
     CrashReport, ExportResult, ImportResult, InstanceSummary, LogTail, ModIssue, ResourceEntry,
 };
 use serde_json::Value;
+use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zip::write::SimpleFileOptions;
@@ -25,8 +26,9 @@ pub fn scan_instances(root: Option<&str>) -> Result<Vec<InstanceSummary>, String
     }
 
     result.sort_by(|a, b| {
-        b.last_modified
-            .cmp(&a.last_modified)
+        b.last_launched
+            .cmp(&a.last_launched)
+            .then_with(|| b.last_modified.cmp(&a.last_modified))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(result)
@@ -153,6 +155,7 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|duration| duration.as_secs())
             .unwrap_or(0);
+        let last_launched = newest_log_time(&content_dir);
 
         let indexes = game_dir.join("assets").join("indexes");
         let has_assets = fs::read_dir(&indexes)
@@ -178,11 +181,27 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
             shader_pack_count,
             save_count,
             last_modified,
+            last_launched,
             has_assets,
             java_version,
         });
     }
     result
+}
+
+fn newest_log_time(content_dir: &Path) -> u64 {
+    let logs = content_dir.join("logs");
+    fs::read_dir(logs)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| entry.metadata().ok()?.modified().ok())
+        .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs())
+        .max()
+        .unwrap_or(0)
 }
 
 pub(crate) fn is_version_isolated(version_dir: &Path) -> bool {
@@ -394,6 +413,13 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
         } else {
             describe_resource(&path, kind)
         };
+        let icon = if kind == "mod" {
+            metadata.icon.clone()
+        } else if kind == "resourcepack" || kind == "shaderpack" {
+            read_mod_icon(&path, Some("pack.png"), None)
+        } else {
+            None
+        };
 
         result.push(ResourceEntry {
             name,
@@ -402,9 +428,11 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
             size,
             kind: kind.to_string(),
             description,
+            icon,
             mod_id: metadata.id,
             version: metadata.version,
             dependencies: metadata.dependencies,
+            provides: metadata.provides,
             breaks: metadata.breaks,
             game_versions: metadata.game_versions,
             loader: metadata.loader,
@@ -495,6 +523,13 @@ fn build_resource_entry(name: String, path: &Path, enabled: bool, kind: &str) ->
     } else {
         describe_resource(path, kind)
     };
+    let icon = if kind == "mod" {
+        metadata.icon.clone()
+    } else if kind == "resourcepack" || kind == "shaderpack" {
+        read_mod_icon(path, Some("pack.png"), None)
+    } else {
+        None
+    };
     ResourceEntry {
         name,
         path: path.to_string_lossy().to_string(),
@@ -502,9 +537,11 @@ fn build_resource_entry(name: String, path: &Path, enabled: bool, kind: &str) ->
         size: resource_size(path),
         kind: kind.to_string(),
         description,
+        icon,
         mod_id: metadata.id,
         version: metadata.version,
         dependencies: metadata.dependencies,
+        provides: metadata.provides,
         breaks: metadata.breaks,
         game_versions: metadata.game_versions,
         loader: metadata.loader,
@@ -592,12 +629,24 @@ struct ModMetadata {
     version: Option<String>,
     description: Option<String>,
     dependencies: Vec<String>,
+    provides: Vec<String>,
     breaks: Vec<String>,
     game_versions: Vec<String>,
     loader: Option<String>,
+    icon_path: Option<String>,
+    icon: Option<String>,
 }
 
 fn read_mod_metadata(path: &Path) -> ModMetadata {
+    let mut metadata = read_mod_metadata_raw(path);
+    metadata.provides.extend(read_nested_mod_ids(path));
+    metadata.provides.sort();
+    metadata.provides.dedup();
+    metadata.icon = read_mod_icon(path, metadata.icon_path.as_deref(), metadata.id.as_deref());
+    metadata
+}
+
+fn read_mod_metadata_raw(path: &Path) -> ModMetadata {
     if !path.is_file() {
         return ModMetadata::default();
     }
@@ -642,6 +691,7 @@ fn parse_fabric_metadata(text: &str) -> Option<ModMetadata> {
             .map(str::to_string),
         description: json.get("description").and_then(json_text),
         loader: Some("fabric".to_string()),
+        icon_path: json.get("icon").and_then(Value::as_str).map(str::to_string),
         ..ModMetadata::default()
     };
 
@@ -650,6 +700,13 @@ fn parse_fabric_metadata(text: &str) -> Option<ModMetadata> {
     }
     if let Some(breaks) = json.get("breaks").and_then(Value::as_object) {
         metadata.breaks = breaks.keys().cloned().collect();
+    }
+    if let Some(provides) = json.get("provides").and_then(Value::as_array) {
+        for value in provides.iter().filter_map(Value::as_str) {
+            if !value.is_empty() {
+                metadata.provides.push(value.to_string());
+            }
+        }
     }
 
     Some(metadata)
@@ -670,6 +727,10 @@ fn parse_quilt_metadata(text: &str) -> Option<ModMetadata> {
             .and_then(|value| value.get("description"))
             .and_then(json_text),
         loader: Some("quilt".to_string()),
+        icon_path: metadata_value
+            .and_then(|value| value.get("icon"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
         ..ModMetadata::default()
     };
 
@@ -706,6 +767,21 @@ fn parse_quilt_metadata(text: &str) -> Option<ModMetadata> {
             _ => {}
         }
     }
+    if let Some(provides) = loader.get("provides") {
+        match provides {
+            Value::Array(items) => {
+                for item in items {
+                    if let Some(value) = item.as_str() {
+                        if !value.is_empty() {
+                            metadata.provides.push(value.to_string());
+                        }
+                    }
+                }
+            }
+            Value::Object(map) => metadata.provides.extend(map.keys().cloned()),
+            _ => {}
+        }
+    }
 
     Some(metadata)
 }
@@ -734,6 +810,10 @@ fn parse_forge_metadata(text: &str) -> Option<ModMetadata> {
         version,
         description,
         loader: Some(loader.to_string()),
+        icon_path: first
+            .get("logoFile")
+            .and_then(|value| value.as_str())
+            .map(str::to_string),
         ..ModMetadata::default()
     };
 
@@ -785,6 +865,10 @@ fn parse_mcmod_info(text: &str) -> Option<ModMetadata> {
             .and_then(Value::as_str)
             .and_then(non_empty),
         loader: Some("forge".to_string()),
+        icon_path: first
+            .get("logoFile")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         ..ModMetadata::default()
     };
     if let Some(required) = first.get("requiredMods").and_then(Value::as_array) {
@@ -817,6 +901,10 @@ fn parse_litemod_metadata(text: &str) -> Option<ModMetadata> {
             .and_then(Value::as_str)
             .and_then(non_empty),
         loader: Some("liteloader".to_string()),
+        icon_path: json
+            .get("logoFile")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         ..ModMetadata::default()
     };
     if let Some(mc_version) = json.get("mcversion").and_then(Value::as_str) {
@@ -914,10 +1002,23 @@ pub fn analyze_mods(game_dir: &str) -> Result<Vec<ModIssue>, String> {
         }
     }
 
+    let mut by_provided: HashMap<String, Vec<&ResourceEntry>> = HashMap::new();
+    for entry in &entries {
+        for provided in &entry.provides {
+            by_provided
+                .entry(provided.to_lowercase())
+                .or_default()
+                .push(entry);
+        }
+    }
+
     for entry in &entries {
         for dependency in &entry.dependencies {
             let dependency_key = dependency.to_lowercase();
-            match by_id.get(&dependency_key) {
+            let found = by_id
+                .get(&dependency_key)
+                .or_else(|| by_provided.get(&dependency_key));
+            match found {
                 None => issues.push(ModIssue {
                     kind: "missing-dependency".to_string(),
                     mod_name: entry.name.clone(),
@@ -962,6 +1063,160 @@ fn read_zip_text(path: &Path, member: &str, limit: u64) -> Option<String> {
     let mut bytes = Vec::new();
     entry.by_ref().take(limit).read_to_end(&mut bytes).ok()?;
     String::from_utf8(bytes).ok()
+}
+
+fn zip_text_bytes(bytes: &[u8], member: &str) -> Option<String> {
+    let cursor = Cursor::new(bytes);
+    let mut archive = ZipArchive::new(cursor).ok()?;
+    let mut entry = archive.by_name(member).ok()?;
+    let mut text = Vec::new();
+    entry
+        .by_ref()
+        .take(256 * 1024)
+        .read_to_end(&mut text)
+        .ok()?;
+    String::from_utf8(text).ok()
+}
+
+fn read_nested_mod_ids(path: &Path) -> Vec<String> {
+    let mut result = Vec::new();
+    let Ok(file) = File::open(path) else {
+        return result;
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return result;
+    };
+    let names: Vec<String> = archive
+        .file_names()
+        .filter(|name| {
+            (name.starts_with("META-INF/jars/") || name.starts_with("META-INF/jarjar/"))
+                && name.to_lowercase().ends_with(".jar")
+        })
+        .map(str::to_string)
+        .collect();
+
+    for name in names {
+        let Ok(mut entry) = archive.by_name(&name) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if entry
+            .by_ref()
+            .take(4 * 1024 * 1024)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            continue;
+        }
+        let mut metadata = None;
+        if let Some(text) = zip_text_bytes(&bytes, "fabric.mod.json") {
+            metadata = parse_fabric_metadata(&text);
+        }
+        if metadata.is_none() {
+            if let Some(text) = zip_text_bytes(&bytes, "quilt.mod.json") {
+                metadata = parse_quilt_metadata(&text);
+            }
+        }
+        if metadata.is_none() {
+            if let Some(text) = zip_text_bytes(&bytes, "META-INF/mods.toml") {
+                metadata = parse_forge_metadata(&text);
+            }
+        }
+        if metadata.is_none() {
+            if let Some(text) = zip_text_bytes(&bytes, "mcmod.info") {
+                metadata = parse_mcmod_info(&text);
+            }
+        }
+        if let Some(metadata) = metadata {
+            if let Some(id) = metadata.id {
+                result.push(id);
+            }
+            result.extend(metadata.provides);
+        }
+    }
+
+    result
+}
+
+fn read_mod_icon(path: &Path, icon_path: Option<&str>, mod_id: Option<&str>) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let metadata = fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let mut hasher = Sha1::new();
+    hasher.update(path.to_string_lossy().as_bytes());
+    hasher.update(modified.to_string().as_bytes());
+    hasher.update(icon_path.unwrap_or_default().as_bytes());
+    let hash = hex_bytes(hasher.finalize());
+
+    let cache_dir = dirs::cache_dir()?.join("RipplesLauncher").join("icons");
+    fs::create_dir_all(&cache_dir).ok()?;
+
+    let mut candidates = Vec::new();
+    if let Some(value) = icon_path {
+        let value = value.trim_start_matches('/');
+        if !value.is_empty() {
+            candidates.push(value.to_string());
+        }
+    }
+    for candidate in ["icon.png", "logo.png", "pack.png"] {
+        candidates.push(candidate.to_string());
+    }
+    if let Some(id) = mod_id {
+        candidates.push(format!("assets/{id}/icon.png"));
+        candidates.push(format!("assets/{id}/logo.png"));
+    }
+
+    let file = File::open(path).ok()?;
+    let mut archive = ZipArchive::new(file).ok()?;
+    let mut seen = HashSet::new();
+    for candidate in candidates {
+        if !seen.insert(candidate.clone()) {
+            continue;
+        }
+        let extension = Path::new(&candidate)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(str::to_lowercase)
+            .filter(|value| matches!(value.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+            .unwrap_or_else(|| "png".to_string());
+        let cached = cache_dir.join(format!("{hash}.{extension}"));
+        if cached.is_file() {
+            return Some(cached.to_string_lossy().to_string());
+        }
+        let Ok(mut entry) = archive.by_name(&candidate) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if entry
+            .by_ref()
+            .take(512 * 1024)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            continue;
+        }
+        if bytes.is_empty() {
+            continue;
+        }
+        fs::write(&cached, &bytes).ok()?;
+        return Some(cached.to_string_lossy().to_string());
+    }
+    None
+}
+
+fn hex_bytes(bytes: impl AsRef<[u8]>) -> String {
+    let mut text = String::new();
+    for byte in bytes.as_ref() {
+        text.push_str(&format!("{byte:02x}"));
+    }
+    text
 }
 
 fn non_empty(value: &str) -> Option<String> {
@@ -1827,6 +2082,90 @@ side="BOTH"
             .is_file());
         assert!(!result.missing.is_empty());
         assert!(Path::new(&result.report_path).is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recognizes_bundled_mod_dependencies() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let root = std::env::temp_dir().join(format!(
+            "ripples-jarjar-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let mods = root.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+
+        let mut nested = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default();
+        nested.start_file("META-INF/mods.toml", options).unwrap();
+        nested
+            .write_all(
+                b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"expandability\"\nversion=\"9.0.4\"\n",
+            )
+            .unwrap();
+        let nested_bytes = nested.finish().unwrap().into_inner();
+
+        let file = File::create(mods.join("artifacts.jar")).unwrap();
+        let mut parent = ZipWriter::new(file);
+        parent.start_file("META-INF/mods.toml", options).unwrap();
+        parent
+            .write_all(
+                b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"artifacts\"\nversion=\"9.5.16\"\n[[dependencies.artifacts]]\nmodId=\"expandability\"\nmandatory=true\n",
+            )
+            .unwrap();
+        parent
+            .start_file("META-INF/jars/expandability.jar", options)
+            .unwrap();
+        parent.write_all(&nested_bytes).unwrap();
+        parent.finish().unwrap();
+
+        let issues = analyze_mods(root.to_str().unwrap()).expect("analyze");
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.dependency.as_deref() == Some("expandability")),
+            "{issues:?}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_mod_icon() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let root = std::env::temp_dir().join(format!(
+            "ripples-icon-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let jar = root.join("demo.jar");
+        let file = File::create(&jar).unwrap();
+        let mut archive = ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+        archive.start_file("fabric.mod.json", options).unwrap();
+        archive
+            .write_all(br#"{"id":"demo","version":"1.0.0","icon":"assets/demo/icon.png"}"#)
+            .unwrap();
+        archive.start_file("assets/demo/icon.png", options).unwrap();
+        archive.write_all(b"\x89PNG\r\n\x1a\nfake").unwrap();
+        archive.finish().unwrap();
+
+        let metadata = read_mod_metadata(&jar);
+        let icon = metadata.icon.expect("cached icon");
+        assert!(Path::new(&icon).is_file());
 
         let _ = fs::remove_dir_all(&root);
     }
