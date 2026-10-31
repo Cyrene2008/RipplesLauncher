@@ -1,5 +1,6 @@
 use crate::download::{self, DownloadProgress, DownloadTaskInfo};
 use futures::StreamExt;
+use serde::Serialize;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::fs::{self, File};
@@ -22,6 +23,7 @@ pub async fn install(
     kind: String,
     java_path: String,
     threads: usize,
+    loader_version: Option<String>,
 ) -> Result<DownloadTaskInfo, String> {
     let kind = match kind.as_str() {
         "fabric" => "fabric",
@@ -47,6 +49,7 @@ pub async fn install(
             kind,
             &java_path,
             threads.clamp(1, 16),
+            loader_version.as_deref(),
         )
         .await;
         registry.remove(&task_id);
@@ -95,6 +98,7 @@ async fn install_inner(
     kind: &str,
     java_path: &str,
     threads: usize,
+    loader_version: Option<&str>,
 ) -> Result<(), String> {
     validate_id(game_version)?;
     let game_dir = PathBuf::from(game_dir);
@@ -112,11 +116,29 @@ async fn install_inner(
     }
 
     if kind == "forge" {
-        return install_forge(app, flag, task_id, &game_dir, game_version, java_path).await;
+        return install_forge(
+            app,
+            flag,
+            task_id,
+            &game_dir,
+            game_version,
+            java_path,
+            loader_version,
+        )
+        .await;
     }
 
     if kind == "neoforge" {
-        return install_neoforge(app, flag, task_id, &game_dir, game_version, java_path).await;
+        return install_neoforge(
+            app,
+            flag,
+            task_id,
+            &game_dir,
+            game_version,
+            java_path,
+            loader_version,
+        )
+        .await;
     }
 
     emit(
@@ -154,21 +176,31 @@ async fn install_inner(
         .await
         .map_err(|error| format!("加载器列表读不懂……{error}"))?;
 
-    let loader_version = loaders
-        .as_array()
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| {
-                    item.pointer("/loader/stable")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                })
-                .or_else(|| items.first())
-        })
-        .and_then(|item| item.pointer("/loader/version"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{kind} 没有给 {game_version} 准备加载器版本……"))?;
+    let loader_version = match loader_version
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => {
+            validate_id(value)?;
+            value.to_string()
+        }
+        None => loaders
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| {
+                        item.pointer("/loader/stable")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                    })
+                    .or_else(|| items.first())
+            })
+            .and_then(|item| item.pointer("/loader/version"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("{kind} 没有给 {game_version} 准备加载器版本……"))?
+            .to_string(),
+    };
 
     if flag.load(Ordering::Relaxed) {
         return Err("CANCELED".to_string());
@@ -299,6 +331,7 @@ async fn install_neoforge(
     game_dir: &Path,
     game_version: &str,
     java_path: &str,
+    loader_version: Option<&str>,
 ) -> Result<(), String> {
     if java_path.trim().is_empty() || !Path::new(java_path).is_file() {
         return Err("NeoForge 安装器需要一把本机的 Java……去设置里挑一个，好吗？".to_string());
@@ -350,9 +383,19 @@ async fn install_neoforge(
         .map(str::to_string)
         .collect();
     versions.sort_by_key(|value| version_key(value));
-    let version = versions
-        .last()
-        .ok_or_else(|| format!("NeoForge 还没有为 {game_version} 准备安装器……"))?;
+    let version = match loader_version
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => {
+            validate_id(value)?;
+            value.to_string()
+        }
+        None => versions
+            .last()
+            .cloned()
+            .ok_or_else(|| format!("NeoForge 还没有为 {game_version} 准备安装器……"))?,
+    };
 
     if flag.load(Ordering::Relaxed) {
         return Err("CANCELED".to_string());
@@ -471,6 +514,340 @@ async fn install_neoforge(
     Ok(())
 }
 
+pub async fn install_optifine(
+    app: AppHandle,
+    registry: download::DownloadRegistry,
+    task_id: String,
+    game_dir: String,
+    game_version: String,
+    installer_path: String,
+    java_path: String,
+) -> Result<DownloadTaskInfo, String> {
+    let version_id = format!("{game_version}-optifine");
+    let flag = registry.register(&task_id, &version_id)?;
+    let info = DownloadTaskInfo {
+        task_id: task_id.clone(),
+        version_id: version_id.clone(),
+    };
+    let app_for_task = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = install_optifine_inner(
+            &app_for_task,
+            &flag,
+            &task_id,
+            &game_dir,
+            &game_version,
+            &installer_path,
+            &java_path,
+        )
+        .await;
+        registry.remove(&task_id);
+        match result {
+            Ok(()) => {
+                let _ = app_for_task.emit(
+                    "download-done",
+                    serde_json::json!({
+                        "taskId": task_id,
+                        "versionId": version_id,
+                        "status": "done"
+                    }),
+                );
+            }
+            Err(error) if error == "CANCELED" => {
+                let _ = app_for_task.emit(
+                    "download-done",
+                    serde_json::json!({
+                        "taskId": task_id,
+                        "versionId": version_id,
+                        "status": "canceled"
+                    }),
+                );
+            }
+            Err(error) => {
+                let _ = app_for_task.emit(
+                    "download-error",
+                    serde_json::json!({
+                        "taskId": task_id,
+                        "versionId": version_id,
+                        "message": error
+                    }),
+                );
+            }
+        }
+    });
+    Ok(info)
+}
+
+async fn install_optifine_inner(
+    app: &AppHandle,
+    flag: &AtomicBool,
+    task_id: &str,
+    game_dir: &str,
+    game_version: &str,
+    installer_path: &str,
+    java_path: &str,
+) -> Result<(), String> {
+    validate_id(game_version)?;
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err("游戏目录没有找到……先让 RL 找到世界，再安装 OptiFine，好吗？".to_string());
+    }
+    let base_version = game_dir
+        .join("versions")
+        .join(game_version)
+        .join(format!("{game_version}.json"));
+    if !base_version.is_file() {
+        return Err(format!(
+            "还没有安装原版 {game_version}……先把原版放进来，人家再替它披上 OptiFine。"
+        ));
+    }
+    let installer_source = PathBuf::from(installer_path);
+    if !installer_source.is_file() {
+        return Err("OptiFine 安装器好像不在原来的地方了……重新选一次，好吗？".to_string());
+    }
+    if java_path.trim().is_empty() || !Path::new(java_path).is_file() {
+        return Err("OptiFine 安装器需要一把本机的 Java……去设置里挑一个，好吗？".to_string());
+    }
+
+    if flag.load(Ordering::Relaxed) {
+        return Err("CANCELED".to_string());
+    }
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在准备 OptiFine 安装器",
+        0,
+        0,
+        0,
+        1,
+        "preparing",
+    );
+
+    let installer = std::env::temp_dir().join(format!("ripples-optifine-{task_id}.jar"));
+    fs::copy(&installer_source, &installer)
+        .map_err(|error| format!("OptiFine 安装器没有复制好……{error}"))?;
+
+    let before = version_dir_names(&game_dir);
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在运行 OptiFine 安装器",
+        0,
+        0,
+        0,
+        1,
+        "downloading",
+    );
+    let result = Command::new(java_path)
+        .arg("-jar")
+        .arg(&installer)
+        .arg("--installClient")
+        .current_dir(&game_dir)
+        .output();
+    let _ = fs::remove_file(&installer);
+    let output = result.map_err(|error| format!("OptiFine 安装器没有跑起来……{error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        let tail = detail
+            .chars()
+            .rev()
+            .take(700)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect::<String>();
+        return Err(format!(
+            "OptiFine 安装器没有完成……{}",
+            if tail.trim().is_empty() {
+                format!("退出码 {:?}", output.status.code())
+            } else {
+                tail
+            }
+        ));
+    }
+
+    let after = version_dir_names(&game_dir);
+    let created = after
+        .into_iter()
+        .filter(|name| !before.contains(name))
+        .find(|name| name.to_lowercase().contains("optifine"));
+    match created {
+        Some(name) => {
+            emit(
+                app,
+                task_id,
+                game_version,
+                &format!("OptiFine 已经准备好了：{name}"),
+                1,
+                1,
+                1,
+                1,
+                "done",
+            );
+            Ok(())
+        }
+        None => Err(
+            "OptiFine 安装器跑完了，但人家没有找到新版本文件夹……它可能把文件放在别的地方了。"
+                .to_string(),
+        ),
+    }
+}
+
+fn version_dir_names(game_dir: &Path) -> Vec<String> {
+    fs::read_dir(game_dir.join("versions"))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().is_dir())
+                .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoaderVersionInfo {
+    pub version: String,
+    pub label: String,
+    pub stable: bool,
+}
+
+pub async fn list_versions(
+    game_version: &str,
+    kind: &str,
+) -> Result<Vec<LoaderVersionInfo>, String> {
+    validate_id(game_version)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(45))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|error| format!("网络没有准备好……{error}"))?;
+
+    let mut rows = match kind {
+        "fabric" | "quilt" => {
+            let meta_base = if kind == "fabric" {
+                "https://meta.fabricmc.net/v2"
+            } else {
+                "https://meta.quiltmc.org/v3"
+            };
+            let url = format!("{meta_base}/versions/loader/{game_version}");
+            let value: Value = client
+                .get(url)
+                .send()
+                .await
+                .map_err(|error| format!("加载器版本列表没有连上……{error}"))?
+                .error_for_status()
+                .map_err(|error| format!("加载器版本列表暂时没有回应……{error}"))?
+                .json()
+                .await
+                .map_err(|error| format!("加载器版本列表读不懂……{error}"))?;
+            value
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            let version = item
+                                .pointer("/loader/version")
+                                .and_then(Value::as_str)?
+                                .to_string();
+                            let stable = item
+                                .pointer("/loader/stable")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            Some(LoaderVersionInfo {
+                                label: if stable {
+                                    format!("{version} · 稳定")
+                                } else {
+                                    version.clone()
+                                },
+                                version,
+                                stable,
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        }
+        "forge" => {
+            let xml = client
+                .get("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml")
+                .send()
+                .await
+                .map_err(|error| format!("Forge 版本列表没有连上……{error}"))?
+                .error_for_status()
+                .map_err(|error| format!("Forge 版本列表暂时没有回应……{error}"))?
+                .text()
+                .await
+                .map_err(|error| format!("Forge 版本列表读不懂……{error}"))?;
+            let prefix = format!("{game_version}-");
+            maven_versions(&xml)
+                .into_iter()
+                .filter(|value| value.starts_with(&prefix))
+                .map(|version| LoaderVersionInfo {
+                    label: version.clone(),
+                    version,
+                    stable: true,
+                })
+                .collect()
+        }
+        "neoforge" => {
+            let mut parts = game_version.split('.');
+            if parts.next() != Some("1") {
+                return Ok(Vec::new());
+            }
+            let minor = parts.next().unwrap_or("0");
+            let patch = parts.next().unwrap_or("0");
+            let prefix = format!("{minor}.{patch}.");
+            let xml = client
+                .get("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml")
+                .send()
+                .await
+                .map_err(|error| format!("NeoForge 版本列表没有连上……{error}"))?
+                .error_for_status()
+                .map_err(|error| format!("NeoForge 版本列表暂时没有回应……{error}"))?
+                .text()
+                .await
+                .map_err(|error| format!("NeoForge 版本列表读不懂……{error}"))?;
+            maven_versions(&xml)
+                .into_iter()
+                .filter(|value| value.starts_with(&prefix))
+                .map(|version| LoaderVersionInfo {
+                    label: version.clone(),
+                    version,
+                    stable: true,
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+
+    rows.sort_by(|left, right| version_key(&right.version).cmp(&version_key(&left.version)));
+    rows.dedup_by(|left, right| left.version == right.version);
+    rows.truncate(80);
+    Ok(rows)
+}
+
+fn maven_versions(xml: &str) -> Vec<String> {
+    xml.split("<version>")
+        .skip(1)
+        .filter_map(|part| part.split("</version>").next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn version_key(value: &str) -> Vec<u64> {
     value
         .split(|character: char| !character.is_ascii_digit())
@@ -492,6 +869,7 @@ async fn install_forge(
     game_dir: &Path,
     game_version: &str,
     java_path: &str,
+    loader_version: Option<&str>,
 ) -> Result<(), String> {
     if java_path.trim().is_empty() || !Path::new(java_path).is_file() {
         return Err("Forge 安装器需要一把本机的 Java……去设置里挑一个，好吗？".to_string());
@@ -526,22 +904,34 @@ async fn install_forge(
         .await
         .map_err(|error| format!("Forge 版本列表读不懂……{error}"))?;
 
-    let promos = promotions
-        .get("promos")
-        .and_then(Value::as_object)
-        .ok_or_else(|| "Forge 没有给出可用的版本列表……".to_string())?;
-    let forge_version = promos
-        .get(&format!("{game_version}-recommended"))
-        .or_else(|| promos.get(&format!("{game_version}-latest")))
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("Forge 还没有为 {game_version} 准备安装器……"))?;
+    let forge_version = match loader_version
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => {
+            validate_id(value)?;
+            value.to_string()
+        }
+        None => {
+            let promos = promotions
+                .get("promos")
+                .and_then(Value::as_object)
+                .ok_or_else(|| "Forge 没有给出可用的版本列表……".to_string())?;
+            let suffix = promos
+                .get(&format!("{game_version}-recommended"))
+                .or_else(|| promos.get(&format!("{game_version}-latest")))
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("Forge 还没有为 {game_version} 准备安装器……"))?;
+            format!("{game_version}-{suffix}")
+        }
+    };
 
     if flag.load(Ordering::Relaxed) {
         return Err("CANCELED".to_string());
     }
 
     let installer_url = format!(
-        "https://maven.minecraftforge.net/net/minecraftforge/forge/{game_version}-{forge_version}/forge-{game_version}-{forge_version}-installer.jar"
+        "https://maven.minecraftforge.net/net/minecraftforge/forge/{forge_version}/forge-{forge_version}-installer.jar"
     );
     let installer = std::env::temp_dir().join(format!("ripples-forge-{task_id}.jar"));
     let response = client

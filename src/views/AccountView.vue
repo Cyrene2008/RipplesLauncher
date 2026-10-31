@@ -18,12 +18,103 @@ const account = useAccountStore()
 const settings = useSettingsStore()
 const copied = ref('')
 const pickError = ref('')
+const newProfileName = ref('')
 const reviewUrl = 'https://aka.ms/mce-reviewappid'
+
+const profiles = computed(() => settings.profiles)
+const offlineName = computed({
+  get: () => {
+    const active = settings.activeProfile
+    return active?.kind === 'offline' ? active.name : settings.offlineUsername
+  },
+  set: (value: string) => {
+    settings.offlineUsername = value
+    const active = settings.activeProfile
+    if (active?.kind === 'offline') {
+      active.name = value
+    }
+  },
+})
+const kindLabel = (kind: string): string => {
+  if (kind === 'microsoft') return '微软正版'
+  if (kind === 'authlib') return '第三方认证'
+  return '离线档案'
+}
+
+function profileInitial(name: string): string {
+  return (name || 'R').slice(0, 1).toUpperCase()
+}
+
+function activateProfile(id: string): void {
+  settings.setActiveProfile(id)
+  const profile = settings.profiles.find((item) => item.id === id)
+  if (profile?.kind === 'microsoft' && !account.state.connected) {
+    void account.restore()
+  }
+}
+
+function createOfflineProfile(): void {
+  const name = newProfileName.value.trim()
+  if (!name) return
+  settings.upsertProfile({
+    id: `offline-${crypto.randomUUID()}`,
+    kind: 'offline',
+    name,
+  })
+  newProfileName.value = ''
+}
+
+function saveAuthlibProfile(): void {
+  if (!settings.authlibServerUrl.trim()) {
+    pickError.value = '先把第三方认证服务器地址填上，人家才存得住这份档案。'
+    return
+  }
+  const active = settings.activeProfile
+  const name =
+    newProfileName.value.trim() ||
+    (active?.kind === 'authlib' ? active.name : '') ||
+    '第三方档案'
+  settings.upsertProfile({
+    id:
+      active?.kind === 'authlib'
+        ? active.id
+        : `authlib-${crypto.randomUUID()}`,
+    kind: 'authlib',
+    name,
+    authlibServerUrl: settings.authlibServerUrl.trim(),
+    authlibAgentPath: settings.authlibAgentPath.trim(),
+  })
+  newProfileName.value = ''
+  pickError.value = ''
+}
+
+function removeProfile(id: string): void {
+  settings.removeProfile(id)
+}
+
+watch(
+  () => account.state.connected,
+  (connected) => {
+    const profile = account.state.account
+    if (!connected || !profile) return
+    settings.upsertProfile({
+      id: `microsoft-${profile.uuid}`,
+      kind: 'microsoft',
+      name: profile.name,
+      uuid: profile.uuid,
+      skinUrl: profile.skinUrl,
+    })
+  },
+)
 
 const mode = computed({
   get: () => settings.accountMode,
   set: (value: string) => {
     settings.accountMode = value as AccountMode
+    const existing = settings.profiles.find((item) => item.kind === value)
+    if (existing) {
+      settings.setActiveProfile(existing.id)
+    }
   },
 })
 
@@ -48,6 +139,15 @@ const initial = computed(() => {
 })
 
 const sessionLabel = computed(() => {
+  if (settings.accountMode === 'offline') {
+    const name = settings.activeProfile?.name || settings.offlineUsername || 'Ripple'
+    return `离线档案 · ${name}`
+  }
+  if (settings.accountMode === 'authlib') {
+    return settings.activeProfile?.kind === 'authlib'
+      ? `第三方档案 · ${settings.activeProfile.name}`
+      : '第三方档案 · 待保存'
+  }
   if (account.restoring) return '正在接上之前的会话……'
   if (connected.value) {
     const minutes = Math.ceil(account.state.expiresIn / 60)
@@ -120,8 +220,13 @@ async function logout(): Promise<void> {
 
 onMounted(() => {
   void account.refresh()
-  if (settings.accountMode === 'microsoft' && !account.state.connected) {
-    void account.restore()
+  if (
+    settings.accountMode === 'microsoft' ||
+    settings.activeProfile?.kind === 'microsoft'
+  ) {
+    if (!account.state.connected) {
+      void account.restore()
+    }
   }
 })
 
@@ -161,6 +266,54 @@ watch(mode, (value) => {
       class="account-alert"
     />
 
+    <FluentCard class="account-card profile-manager">
+      <div class="profile-manager-head">
+        <div>
+          <div class="account-kicker">你的档案</div>
+          <p>离线、正版、第三方都可以留在这里，出发前点一下就能换人。</p>
+        </div>
+        <span class="rl-chip">{{ profiles.length }} 份</span>
+      </div>
+
+      <div class="profile-list">
+        <div
+          v-for="profile in profiles"
+          :key="profile.id"
+          class="profile-entry"
+          :class="{ active: profile.id === settings.activeProfileId }"
+          role="button"
+          tabindex="0"
+          @click="activateProfile(profile.id)"
+          @keyup.enter="activateProfile(profile.id)"
+        >
+          <span class="profile-avatar">
+            <img v-if="profile.skinUrl" :src="profile.skinUrl" alt="" />
+            <span v-else>{{ profileInitial(profile.name) }}</span>
+          </span>
+          <span class="profile-entry-copy">
+            <strong>{{ profile.name }}</strong>
+            <span>{{ kindLabel(profile.kind) }}</span>
+          </span>
+          <span v-if="profile.id === settings.activeProfileId" class="rl-chip accent">当前</span>
+          <button
+            type="button"
+            class="profile-remove"
+            title="移除这份档案"
+            :disabled="profiles.length <= 1"
+            @click.stop="removeProfile(profile.id)"
+          >
+            <FluentIcon icon="dismiss-20-regular" :width="14" />
+          </button>
+        </div>
+      </div>
+
+      <div class="profile-create">
+        <FluentTextBox v-model="newProfileName" placeholder="新档案的名字" clearable />
+        <FluentButton variant="secondary" @click="createOfflineProfile">新建离线</FluentButton>
+        <FluentButton variant="subtle" @click="saveAuthlibProfile">保存第三方档案</FluentButton>
+      </div>
+    </FluentCard>
+
     <FluentCard class="account-mode-card">
       <div class="account-mode-copy">
         <div class="account-kicker">这次想走哪条路？</div>
@@ -179,7 +332,7 @@ watch(mode, (value) => {
           </div>
           <span class="rl-chip">可用</span>
         </div>
-        <FluentTextBox v-model="settings.offlineUsername" placeholder="给自己起一个名字" />
+        <FluentTextBox v-model="offlineName" placeholder="给自己起一个名字" />
         <p class="account-hint">这个名字只留在本机，不会飘到服务器上。</p>
       </FluentCard>
 
@@ -315,9 +468,15 @@ watch(mode, (value) => {
           <span class="account-icon"><FluentIcon icon="globe-20-regular" :width="20" /></span>
           <div>
             <h2>第三方认证</h2>
-            <p>连接兼容的第三方认证服务器。</p>
+            <p>连接兼容的第三方认证服务器；档案会记住地址和 agent。</p>
           </div>
-          <span class="rl-chip">接入中</span>
+          <span class="rl-chip" :class="{ accent: settings.activeProfile?.kind === 'authlib' }">
+            {{
+              settings.activeProfile?.kind === 'authlib'
+                ? settings.activeProfile.name
+                : '未选中档案'
+            }}
+          </span>
         </div>
         <label class="field-label">认证服务器地址</label>
         <FluentTextBox
@@ -338,6 +497,12 @@ watch(mode, (value) => {
         <p class="account-hint">
           需要伙伴自己提供认证文件；启动器不内置、不分发，也不会改写服务器。
         </p>
+        <div class="account-actions">
+          <FluentButton variant="secondary" @click="saveAuthlibProfile">
+            <FluentIcon icon="save-20-regular" :width="15" />
+            保存为当前第三方档案
+          </FluentButton>
+        </div>
         <FluentInfoBar
           v-if="pickError"
           severity="warning"
@@ -405,6 +570,132 @@ watch(mode, (value) => {
 
 .account-alert {
   margin: 0;
+}
+
+.profile-manager {
+  padding: 18px 20px;
+}
+
+.profile-manager-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.profile-manager-head p {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.profile-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.profile-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 190px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card-solid) 62%, transparent);
+  cursor: pointer;
+}
+
+.profile-entry:hover {
+  border-color: var(--border-strong);
+}
+
+.profile-entry.active {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
+  background: var(--rl-accent-soft);
+}
+
+.profile-entry .profile-avatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 42%, #ffd4e8));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.profile-entry-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.profile-entry-copy strong {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-entry-copy span {
+  color: var(--text-muted);
+  font-size: 9px;
+}
+
+.profile-remove {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.profile-remove:hover:not(:disabled) {
+  background: rgba(196, 43, 28, 0.08);
+  color: #c42b1c;
+}
+
+.profile-remove:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.profile-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.profile-create > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .account-mode-card {

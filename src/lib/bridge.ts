@@ -3,15 +3,18 @@ import type {
   AccountState,
   AppInfo,
   CrashReport,
+  CurseForgeSearch,
   DeviceCode,
   DownloadTaskInfo,
   ExportResult,
   ImportResult,
+  IsolationResult,
   InstanceSettings,
   InstanceSummary,
   JavaInfo,
   LogTail,
   LaunchResult,
+  LoaderVersionInfo,
   LoginPoll,
   MemoryStatus,
   ModIssue,
@@ -157,13 +160,49 @@ export const bridge = {
     kind: string,
     javaPath = '',
     threads = 8,
+    loaderVersion = '',
   ): Promise<DownloadTaskInfo> {
     return call(
       'start_loader_install',
-      { gameDir, gameVersion, kind, javaPath, threads },
+      { gameDir, gameVersion, kind, javaPath, threads, loaderVersion: loaderVersion || null },
       async () => {
         await wait(220)
         return { taskId: `preview-${kind}-${gameVersion}`, versionId: `${gameVersion}-${kind}` }
+      },
+    )
+  },
+
+  listLoaderVersions(gameVersion: string, kind: string): Promise<LoaderVersionInfo[]> {
+    return call(
+      'list_loader_versions',
+      { gameVersion, kind },
+      async () => {
+        await wait(180)
+        return []
+      },
+    )
+  },
+
+  startOptifineInstall(params: {
+    gameDir: string
+    gameVersion: string
+    installerPath: string
+    javaPath?: string
+  }): Promise<DownloadTaskInfo> {
+    return call(
+      'start_optifine_install',
+      {
+        gameDir: params.gameDir,
+        gameVersion: params.gameVersion,
+        installerPath: params.installerPath,
+        javaPath: params.javaPath ?? null,
+      },
+      async () => {
+        await wait(220)
+        return {
+          taskId: `preview-optifine-${params.gameVersion}`,
+          versionId: `${params.gameVersion}-optifine`,
+        }
       },
     )
   },
@@ -223,8 +262,7 @@ export const bridge = {
     )
   },
 
-  translateModrinth(projectIds: string[]): Promise<ModrinthTranslation[]> {
-    return call(
+  translateModrinth(projectIds: string[]): Promise<ModrinthTranslation[]> {    return call(
       'translate_modrinth',
       { projectIds },
       async () => {
@@ -298,6 +336,71 @@ export const bridge = {
     )
   },
 
+  searchCurseForge(params: {
+    projectType: string
+    query: string
+    gameVersion: string
+    loader: string
+    offset?: number
+    limit?: number
+  }): Promise<CurseForgeSearch> {
+    return call(
+      'search_curseforge',
+      {
+        projectType: params.projectType,
+        query: params.query,
+        gameVersion: params.gameVersion,
+        loader: params.loader,
+        offset: params.offset ?? 0,
+        limit: params.limit ?? 20,
+      },
+      async () => {
+        await wait(240)
+        return { hits: [], totalHits: 0 }
+      },
+    )
+  },
+
+  fetchCurseForgeFiles(
+    projectId: string,
+    gameVersion: string,
+    loader: string,
+  ): Promise<ModrinthVersionInfo[]> {
+    return call(
+      'fetch_curseforge_files',
+      { projectId, gameVersion, loader },
+      async () => {
+        await wait(240)
+        return []
+      },
+    )
+  },
+
+  startCurseForgeInstall(params: {
+    projectId: string
+    fileId: string
+    gameDir: string
+    kind: string
+    targetName?: string
+  }): Promise<DownloadTaskInfo> {
+    return call(
+      'start_curseforge_install',
+      {
+        projectId: params.projectId,
+        fileId: params.fileId,
+        gameDir: params.gameDir,
+        kind: params.kind,
+        targetName: params.targetName ?? null,
+      },
+      async () => {
+        await wait(220)
+        return {
+          taskId: `preview-curseforge-${params.projectId}`,
+          versionId: `cf-${params.projectId}-${params.fileId}`,
+        }
+      },
+    )
+  },
   beginMicrosoftLogin(): Promise<DeviceCode> {
     return call(
       'begin_microsoft_login',
@@ -426,6 +529,14 @@ export const bridge = {
     return call('save_instance_settings', { gameDir, instanceId, settings })
   },
 
+  setInstanceIsolation(
+    gameDir: string,
+    instanceId: string,
+    enabled: boolean,
+  ): Promise<IsolationResult> {
+    return call('set_instance_isolation', { gameDir, instanceId, enabled })
+  },
+
   readLogTail(gameDir: string, maxLines = 240): Promise<LogTail> {
     return call(
       'read_log_tail',
@@ -472,6 +583,12 @@ export const bridge = {
       accountMode: string
       authlibAgentPath: string
       authlibServerUrl: string
+      gcMode: string
+      memoryOptimize: boolean
+      preLaunchCommand: string
+      serverLogin: string
+      disableLwjglUnsafe: boolean
+      useHighPerformanceGpu: boolean
     },
   ): Promise<LaunchResult> {
     return call(

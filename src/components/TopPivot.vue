@@ -242,8 +242,8 @@ function go(path: string): void {
   gap: 12px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-card-solid) 64%, var(--bg-base));
-  backdrop-filter: blur(22px);
+  background: color-mix(in srgb, var(--bg-card-solid) 76%, var(--bg-base));
+  backdrop-filter: var(--app-bg-blur-filter, none);
   user-select: none;
 }
 

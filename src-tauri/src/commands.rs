@@ -1,5 +1,6 @@
 use crate::auth;
 use crate::config::{self, AppSettings, InstanceSettings};
+use crate::curseforge;
 use crate::download;
 use crate::instance;
 use crate::java;
@@ -53,6 +54,15 @@ pub fn save_instance_settings(
     settings: InstanceSettings,
 ) -> Result<(), String> {
     config::save_instance_settings(&game_dir, &instance_id, &settings)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn set_instance_isolation(
+    game_dir: String,
+    instance_id: String,
+    enabled: bool,
+) -> Result<crate::instance::IsolationResult, String> {
+    crate::instance::set_version_isolation(&game_dir, &instance_id, enabled)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -217,6 +227,19 @@ pub fn launch_instance(
         options.access_token = credentials.access_token;
         options.user_type = "msa".to_string();
         options.xuid = credentials.xuid;
+    }
+    match options.server_login.trim().to_ascii_lowercase().as_str() {
+        "online" => {
+            if options.user_type.trim().is_empty() || options.user_type == "legacy" {
+                options.user_type = if options.account_mode == "microsoft" {
+                    "msa".to_string()
+                } else {
+                    "mojang".to_string()
+                };
+            }
+        }
+        "offline" => options.user_type = "legacy".to_string(),
+        _ => {}
     }
     let (result, mut child) = launch::spawn(&game_dir, &instance_id, &options)?;
     let pid = result.pid;
@@ -444,6 +467,7 @@ pub async fn start_loader_install(
     kind: String,
     java_path: Option<String>,
     threads: Option<u32>,
+    loader_version: Option<String>,
 ) -> Result<download::DownloadTaskInfo, String> {
     let task_id = download::new_task_id();
     let registry = registry.inner().clone();
@@ -457,6 +481,38 @@ pub async fn start_loader_install(
         kind,
         java_path.unwrap_or_default(),
         threads,
+        loader_version,
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_loader_versions(
+    game_version: String,
+    kind: String,
+) -> Result<Vec<loader::LoaderVersionInfo>, String> {
+    loader::list_versions(&game_version, &kind).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn start_optifine_install(
+    app: AppHandle,
+    registry: State<'_, download::DownloadRegistry>,
+    game_dir: String,
+    game_version: String,
+    installer_path: String,
+    java_path: Option<String>,
+) -> Result<download::DownloadTaskInfo, String> {
+    let task_id = download::new_task_id();
+    let registry = registry.inner().clone();
+    loader::install_optifine(
+        app,
+        registry,
+        task_id,
+        game_dir,
+        game_version,
+        installer_path,
+        java_path.unwrap_or_default(),
     )
     .await
 }
@@ -505,7 +561,59 @@ pub async fn start_modrinth_install(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn cancel_download(
+pub async fn start_curseforge_install(
+    app: AppHandle,
+    registry: State<'_, download::DownloadRegistry>,
+    project_id: String,
+    file_id: String,
+    game_dir: String,
+    kind: String,
+    target_name: Option<String>,
+) -> Result<download::DownloadTaskInfo, String> {
+    let registry = registry.inner().clone();
+    curseforge::start_install(
+        app,
+        registry,
+        project_id,
+        file_id,
+        game_dir,
+        kind,
+        target_name,
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_curseforge(
+    project_type: String,
+    query: String,
+    game_version: String,
+    loader: String,
+    offset: Option<u64>,
+    limit: Option<u64>,
+) -> Result<curseforge::CurseForgeSearch, String> {
+    curseforge::search(
+        &project_type,
+        &query,
+        &game_version,
+        &loader,
+        offset.unwrap_or(0),
+        limit.unwrap_or(20),
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fetch_curseforge_files(
+    project_id: String,
+    game_version: String,
+    loader: String,
+) -> Result<Vec<modrinth::ModrinthVersionInfo>, String> {
+    curseforge::files(&project_id, &game_version, &loader).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn cancel_download(
     registry: State<'_, download::DownloadRegistry>,
     task_id: String,
 ) -> Result<(), String> {

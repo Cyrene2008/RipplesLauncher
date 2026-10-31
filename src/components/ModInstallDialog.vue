@@ -14,11 +14,11 @@ import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useDownloadStore } from '@/stores/download'
 import { useSettingsStore } from '@/stores/settings'
-import type { ModrinthHit, ModrinthTranslation, ModrinthVersionInfo } from '@/types'
+import type { InstallProject, ModrinthTranslation, ModrinthVersionInfo } from '@/types'
 
 const props = defineProps<{
   open: boolean
-  project: ModrinthHit | null
+  project: InstallProject | null
   kind: string
 }>()
 
@@ -173,19 +173,28 @@ async function loadVersions(): Promise<void> {
   original.value = ''
   try {
     let rows: ModrinthTranslation[] = []
-    try {
-      rows = await bridge.translateModrinth([props.project.projectId])
-    } catch {
-      rows = []
+    if (props.project.source === 'modrinth') {
+      try {
+        rows = await bridge.translateModrinth([props.project.projectId])
+      } catch {
+        rows = []
+      }
     }
     const row = rows[0]
     if (row?.translated) {
       translated.value = row.translated
       original.value = row.original
     }
-    versions.value = await bridge.fetchModrinthVersions(props.project.projectId)
-    selectedId.value = pickBestVersion()
     const instance = selectedInstance.value
+    versions.value =
+      props.project.source === 'curseforge'
+        ? await bridge.fetchCurseForgeFiles(
+            props.project.projectId,
+            instance?.version ?? '',
+            instance?.loader.toLowerCase() ?? '',
+          )
+        : await bridge.fetchModrinthVersions(props.project.projectId)
+    selectedId.value = pickBestVersion()
     if (instance) {
       gameFilter.value = versions.value.some((version) =>
         version.gameVersions.includes(instance.version),
@@ -316,16 +325,26 @@ async function install(): Promise<void> {
   installing.value = true
   error.value = ''
   try {
-    await downloads.startModrinth({
-      projectId: props.project.projectId,
-      gameDir: targetRoot.value,
-      kind: props.kind,
-      gameVersion: selectedVersion.value.gameVersions[0] ?? '',
-      loader: selectedVersion.value.loaders[0] ?? '',
-      versionId: selectedVersion.value.id,
-      targetName: targetNameFor(selectedVersion.value),
-      threads: settings.downloadThreads,
-    })
+    if (props.project.source === 'curseforge') {
+      await downloads.startCurseForge({
+        projectId: props.project.projectId,
+        fileId: selectedVersion.value.id,
+        gameDir: targetRoot.value,
+        kind: props.kind,
+        targetName: targetNameFor(selectedVersion.value),
+      })
+    } else {
+      await downloads.startModrinth({
+        projectId: props.project.projectId,
+        gameDir: targetRoot.value,
+        kind: props.kind,
+        gameVersion: selectedVersion.value.gameVersions[0] ?? '',
+        loader: selectedVersion.value.loaders[0] ?? '',
+        versionId: selectedVersion.value.id,
+        targetName: targetNameFor(selectedVersion.value),
+        threads: settings.downloadThreads,
+      })
+    }
     settings.lastModDirectory = targetRoot.value
     app.setNotice({
       severity: 'info',

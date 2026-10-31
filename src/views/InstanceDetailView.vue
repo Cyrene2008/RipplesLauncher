@@ -13,6 +13,7 @@ import {
   FluentSettingsCard,
   FluentSlider,
   FluentTextBox,
+  FluentToggleSwitch,
 } from 'vue-fluent-widgets'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import { bridge, isTauri } from '@/lib/bridge'
@@ -23,7 +24,7 @@ import type {
   ExportResult,
   InstanceSettings,
   ModIssue,
-  ModrinthHit,
+  InstallProject,
   ResourceEntry,
 } from '@/types'
 
@@ -43,8 +44,12 @@ const resources = ref<ResourceEntry[]>([])
 const loadingResources = ref(false)
 const resourceError = ref('')
 const modDialogOpen = ref(false)
-const modDialogProject = ref<ModrinthHit | null>(null)
+const modDialogProject = ref<InstallProject | null>(null)
 const modMenu = ref<{ item: ResourceEntry; x: number; y: number } | null>(null)
+const modFilter = ref<'all' | 'enabled' | 'disabled' | 'updatable'>('all')
+const updatablePaths = ref<string[]>([])
+const checkingUpdates = ref(false)
+const updateProgress = ref({ done: 0, total: 0 })
 const modIssues = ref<ModIssue[]>([])
 const modIssuesLoading = ref(false)
 const togglingPath = ref('')
@@ -56,13 +61,22 @@ let deleteTimer: number | undefined
 const setup = ref<InstanceSettings>({
   javaMode: 'auto',
   javaPath: '',
+  memoryMode: 'global',
   memoryMb: null,
+  memoryOptimize: false,
+  gcMode: 'auto',
   jvmArgs: '',
   gameArgs: '',
+  preLaunchCommand: '',
+  serverLogin: 'inherit',
+  disableLwjglUnsafe: false,
+  useHighPerformanceGpu: false,
 })
 const setupReady = ref(false)
 const setupSaving = ref(false)
 const setupMessage = ref('')
+const isolationBusy = ref(false)
+const isolationMessage = ref('')
 let setupTimer: number | undefined
 
 const exporting = ref(false)
@@ -70,13 +84,41 @@ const exportResult = ref<ExportResult | null>(null)
 const exportError = ref('')
 
 const selectableResources = computed(() =>
-  resources.value.filter((item) => item.kind !== 'save'),
+  visibleResources.value.filter((item) => item.kind !== 'save'),
 )
 const allSelected = computed(
   () =>
     selectableResources.value.length > 0 &&
     selectedPaths.value.length === selectableResources.value.length,
 )
+
+const visibleResources = computed(() => {
+  if (tab.value !== 'mod') return resources.value
+  const mods = resources.value.filter((item) => item.kind === 'mod')
+  if (modFilter.value === 'enabled') return mods.filter((item) => item.enabled)
+  if (modFilter.value === 'disabled') return mods.filter((item) => !item.enabled)
+  if (modFilter.value === 'updatable') {
+    return mods.filter((item) => updatablePaths.value.includes(item.path))
+  }
+  return mods
+})
+
+const modFilterModel = computed({
+  get: () => modFilter.value,
+  set: (value: string) => {
+    modFilter.value = value as typeof modFilter.value
+  },
+})
+
+const modFilterOptions = computed(() => {
+  const mods = resources.value.filter((item) => item.kind === 'mod')
+  return [
+    { label: `全部 ${mods.length}`, value: 'all' },
+    { label: `已启用 ${mods.filter((item) => item.enabled).length}`, value: 'enabled' },
+    { label: `已禁用 ${mods.filter((item) => !item.enabled).length}`, value: 'disabled' },
+    { label: `可更新 ${updatablePaths.value.length}`, value: 'updatable' },
+  ]
+})
 
 const tabs = [
   { label: '概览', value: 'overview' },
@@ -101,6 +143,27 @@ const javaModeOptions = [
   { label: '单独挑一把', value: 'custom' },
 ]
 
+const memoryModeOptions = [
+  { label: '跟随全局', value: 'global' },
+  { label: '自动分配', value: 'auto' },
+  { label: '手动指定', value: 'custom' },
+]
+
+const gcModeOptions = [
+  { label: '跟着 Java 走', value: 'auto' },
+  { label: '标准 G1GC', value: 'g1' },
+  { label: '调优 G1GC', value: 'g1_tuned' },
+  { label: '尽量用 ZGC', value: 'zgc' },
+  { label: '分代 ZGC（Java 21+）', value: 'zgc_gen' },
+  { label: '不指定', value: 'none' },
+]
+
+const serverLoginOptions = [
+  { label: '跟随账号', value: 'inherit' },
+  { label: '正版', value: 'online' },
+  { label: '离线', value: 'offline' },
+]
+
 const javaMode = computed({
   get: () => setup.value.javaMode,
   set: (value: string) => {
@@ -123,6 +186,54 @@ const setupMemory = computed({
   },
 })
 
+const memoryMode = computed({
+  get: () => setup.value.memoryMode,
+  set: (value: string) => {
+    setup.value.memoryMode = value as InstanceSettings['memoryMode']
+    if (value === 'custom' && !setup.value.memoryMb) {
+      setup.value.memoryMb = settings.memoryMb
+    }
+  },
+})
+
+const memorySummary = computed(() => {
+  if (setup.value.memoryMode === 'auto') return '启动前按当前可用内存重新计算，不写死。'
+  if (setup.value.memoryMode === 'custom') {
+    return `只给这个世界 ${Math.round(setupMemory.value / 1024)} GB。`
+  }
+  const global = settings.memoryAuto
+    ? '自动分配'
+    : `${Math.round(settings.memoryMb / 1024)} GB`
+  return `跟随「习惯」里的内存设置（${global}）。`
+})
+
+const isolationEnabled = computed({
+  get: () => Boolean(instance.value?.isolated),
+  set: (value: boolean) => {
+    void changeIsolation(value)
+  },
+})
+
+async function changeIsolation(enabled: boolean): Promise<void> {
+  const current = instance.value
+  if (!current || isolationBusy.value) return
+  isolationBusy.value = true
+  isolationMessage.value = ''
+  try {
+    const result = await bridge.setInstanceIsolation(
+      current.gameDir,
+      current.id,
+      enabled,
+    )
+    isolationMessage.value = result.message
+    await app.refreshInstances()
+  } catch (error) {
+    isolationMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    isolationBusy.value = false
+  }
+}
+
 async function loadSetup(): Promise<void> {
   if (!instance.value) return
   setupReady.value = false
@@ -132,9 +243,16 @@ async function loadSetup(): Promise<void> {
     setup.value = {
       javaMode: 'auto',
       javaPath: '',
+      memoryMode: 'global',
       memoryMb: null,
+      memoryOptimize: false,
+      gcMode: 'auto',
       jvmArgs: '',
       gameArgs: '',
+      preLaunchCommand: '',
+      serverLogin: 'inherit',
+      disableLwjglUnsafe: false,
+      useHighPerformanceGpu: false,
     }
   }
   setupReady.value = true
@@ -232,6 +350,7 @@ async function loadResources(kind: string): Promise<void> {
   resourceError.value = ''
   selectedPaths.value = []
   deleteArmed.value = false
+  updatablePaths.value = []
   if (kind !== 'mod') {
     modIssues.value = []
   }
@@ -274,10 +393,16 @@ watch(
 )
 
 watch(tab, (value) => {
+  modFilter.value = 'all'
+  selectedPaths.value = []
   const nextQuery = value === 'overview' ? {} : { tab: value }
   if (String(route.query.tab ?? '') !== String(nextQuery.tab ?? '')) {
     void router.replace({ query: nextQuery })
   }
+})
+
+watch(modFilter, () => {
+  selectedPaths.value = []
 })
 
 function formatBytes(bytes: number): string {
@@ -352,10 +477,82 @@ async function openModDetails(item: ResourceEntry): Promise<void> {
       resourceError.value = `Modrinth 上没有找到「${item.name}」对应的项目……`
       return
     }
-    modDialogProject.value = hit
+    modDialogProject.value = { ...hit, source: 'modrinth' }
     modDialogOpen.value = true
   } catch (error) {
     resourceError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+function normalizeVersion(value?: string): string {
+  return (value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function isNewerVersion(local: string | null | undefined, latest: string): boolean {
+  const left = normalizeVersion(local ?? '')
+  const right = normalizeVersion(latest)
+  if (!left || !right || left === right) return false
+  if (right.includes(left) || left.includes(right)) return false
+  return true
+}
+
+async function checkUpdates(): Promise<void> {
+  const current = instance.value
+  if (!current || checkingUpdates.value) return
+  checkingUpdates.value = true
+  updatablePaths.value = []
+  try {
+    const mods = resources.value.filter((item) => item.kind === 'mod')
+    updateProgress.value = { done: 0, total: mods.length }
+    let cursor = 0
+    const workers = Array.from(
+      { length: Math.min(4, Math.max(1, mods.length)) },
+      async () => {
+        while (cursor < mods.length) {
+          const mod = mods[cursor]
+          cursor += 1
+          try {
+            const result = await bridge.searchModrinth({
+              projectType: 'mod',
+              query: mod.modId || mod.name,
+              gameVersion: current.version,
+              loader: current.loader.toLowerCase(),
+              category: '',
+              limit: 3,
+            })
+            const needle = (mod.modId || mod.name).toLowerCase()
+            const hit =
+              result.hits.find((candidate) => candidate.slug.toLowerCase() === needle) ??
+              result.hits[0]
+            if (hit) {
+              const versions = await bridge.fetchModrinthVersions(hit.projectId)
+              const preferred =
+                versions.find(
+                  (version) =>
+                    version.gameVersions.includes(current.version) &&
+                    version.loaders.some(
+                      (loader) =>
+                        loader.toLowerCase() === current.loader.toLowerCase(),
+                    ),
+                ) ?? versions[0]
+              if (preferred && isNewerVersion(mod.version, preferred.versionNumber)) {
+                updatablePaths.value.push(mod.path)
+              }
+            }
+          } catch {
+            // One unreadable mod should not stop the rest of the checks.
+          } finally {
+            updateProgress.value = {
+              done: updateProgress.value.done + 1,
+              total: mods.length,
+            }
+          }
+        }
+      },
+    )
+    await Promise.all(workers)
+  } finally {
+    checkingUpdates.value = false
   }
 }
 
@@ -643,44 +840,135 @@ function launch(): void {
             icon="code-20-regular"
           >
             <SegmentedControl v-model="javaMode" :items="javaModeOptions" aria-label="Java 模式" />
-            <FluentComboBox
-              v-if="setup.javaMode === 'custom'"
-              v-model="setup.javaPath"
-              :items="javaOptions"
-              placeholder="挑一个本机 Java"
-              class="setup-control"
-            />
+            <div v-if="setup.javaMode === 'custom'" class="setup-java-row">
+              <FluentComboBox
+                v-model="setup.javaPath"
+                :items="javaOptions"
+                placeholder="挑一个本机 Java"
+                class="grow"
+              />
+              <FluentButton
+                variant="subtle"
+                size="sm"
+                :disabled="app.javaLoading"
+                title="重新找一遍本机 Java"
+                @click="app.detectJava()"
+              >
+                <FluentIcon icon="arrow-clockwise-20-regular" :width="14" />
+              </FluentButton>
+            </div>
             <div v-else class="setup-note">会跟着「习惯」里的 Java 走。</div>
           </FluentSettingsCard>
 
           <FluentSettingsCard
-            title="留给世界的内存"
-            :description="`现在是 ${Math.round(setupMemory / 1024)} GB。`"
+            title="内存管理"
+            :description="memorySummary"
             icon="ram-20-regular"
           >
-            <FluentSlider
-              v-model="setupMemory"
-              :min="1024"
-              :max="32768"
-              :step="512"
-              :show-value="false"
+            <SegmentedControl
+              v-model="memoryMode"
+              :items="memoryModeOptions"
+              aria-label="内存模式"
             />
+            <div v-if="setup.memoryMode === 'custom'" class="setup-memory-row">
+              <FluentSlider
+                v-model="setupMemory"
+                :min="1024"
+                :max="32768"
+                :step="512"
+                :show-value="false"
+                class="grow"
+              />
+              <strong class="setup-memory-value">
+                {{ (setupMemory / 1024).toFixed(1) }} GB
+              </strong>
+            </div>
+            <div class="setup-field">
+              <span>垃圾回收</span>
+              <FluentComboBox
+                v-model="setup.gcMode"
+                :items="gcModeOptions"
+                class="grow"
+              />
+            </div>
+            <div class="setup-toggle-grid">
+              <FluentToggleSwitch v-model="setup.memoryOptimize" label="内存优化" />
+              <FluentToggleSwitch v-model="setup.disableLwjglUnsafe" label="禁用 LWJGL Unsafe" />
+              <FluentToggleSwitch
+                v-model="setup.useHighPerformanceGpu"
+                label="使用高性能显卡"
+              />
+            </div>
+            <div class="setup-note">
+              内存优化会给 G1 配上更稳的参数；禁用 Unsafe 和独显偏好只在需要时打开。
+            </div>
           </FluentSettingsCard>
 
           <FluentSettingsCard
-            title="JVM 参数"
+            title="版本隔离"
+            description="隔离后，这个世界的模组、存档、资源包和光影都会住在自己的小房间里。"
+            icon="folder-20-regular"
+          >
+            <FluentToggleSwitch
+              v-model="isolationEnabled"
+              :disabled="isolationBusy"
+              label="单独存放这个版本的内容"
+            />
+            <div class="setup-note">
+              {{
+                instance.isolated
+                  ? `现在的内容目录是 ${instance.contentDir}`
+                  : '现在和游戏根目录共用 mods、saves 等文件夹。'
+              }}
+            </div>
+            <div v-if="isolationMessage" class="setup-isolation-message">
+              {{ isolationMessage }}
+            </div>
+            <div class="setup-note">
+              关闭前会先检查文件夹是不是空的；里面有东西时，人家不会替你删。
+            </div>
+          </FluentSettingsCard>
+
+          <FluentSettingsCard
+            title="高级选项"
             description="只对这个世界生效；留空就跟随启动器的默认值。"
             icon="code-20-regular"
           >
-            <FluentTextBox v-model="setup.jvmArgs" placeholder="-XX:+UseG1GC …" />
-          </FluentSettingsCard>
-
-          <FluentSettingsCard
-            title="游戏参数"
-            description="只对这个世界生效；留空就跟随启动器的默认值。"
-            icon="play-20-regular"
-          >
-            <FluentTextBox v-model="setup.gameArgs" placeholder="--width 1280 --height 800 …" />
+            <div class="setup-field">
+              <span>JVM 参数</span>
+              <FluentTextBox
+                v-model="setup.jvmArgs"
+                placeholder="-XX:+UseG1GC -XX:MaxGCPauseMillis=50 …"
+                class="grow"
+              />
+            </div>
+            <div class="setup-field">
+              <span>游戏参数</span>
+              <FluentTextBox
+                v-model="setup.gameArgs"
+                placeholder="--width 1280 --height 800 …"
+                class="grow"
+              />
+            </div>
+            <div class="setup-field">
+              <span>启动前执行命令</span>
+              <FluentTextBox
+                v-model="setup.preLaunchCommand"
+                placeholder="例如同步配置的小脚本；留空就不执行"
+                class="grow"
+              />
+            </div>
+            <div class="setup-field">
+              <span>服务器登录方式</span>
+              <SegmentedControl
+                v-model="setup.serverLogin"
+                :items="serverLoginOptions"
+                aria-label="服务器登录方式"
+              />
+            </div>
+            <div class="setup-note">
+              「正版 / 离线」只改发给服务器的登录标记；正版服务器仍然需要有效的微软会话。
+            </div>
           </FluentSettingsCard>
         </div>
 
@@ -716,6 +1004,27 @@ function launch(): void {
           </div>
         </div>
 
+        <div v-if="tab === 'mod'" class="mod-filter">
+          <SegmentedControl
+            v-model="modFilterModel"
+            :items="modFilterOptions"
+            aria-label="模组筛选"
+          />
+          <FluentButton
+            variant="secondary"
+            size="sm"
+            :disabled="checkingUpdates"
+            @click="checkUpdates"
+          >
+            <FluentIcon icon="arrow-clockwise-20-regular" :width="14" />
+            {{
+              checkingUpdates
+                ? `正在检查 ${updateProgress.done}/${updateProgress.total}……`
+                : '检查更新'
+            }}
+          </FluentButton>
+        </div>
+
         <FluentCard v-if="tab === 'mod' && modIssues.length" class="mod-issues">
           <div class="mod-issues-head">
             <div class="mod-issues-title">
@@ -745,10 +1054,10 @@ function launch(): void {
           人家正在翻开这些页……
         </FluentCard>
 
-        <template v-else-if="resources.length">
+        <template v-else-if="visibleResources.length">
           <div class="resource-list">
           <FluentCard
-            v-for="item in resources"
+            v-for="item in visibleResources"
             :key="item.path"
             class="resource-item"
             @contextmenu.prevent="openModMenu(item, $event)"
@@ -787,6 +1096,13 @@ function launch(): void {
                 <span v-if="item.dependencies?.length">· 需要 {{ item.dependencies.join('、') }}</span>
               </div>
             </div>
+            <span
+              v-if="updatablePaths.includes(item.path)"
+              class="rl-chip accent"
+              title="Modrinth 上有更新的版本"
+            >
+              可更新
+            </span>
             <span class="resource-size">{{ formatBytes(item.size) }}</span>
             <button
               v-if="item.kind === 'mod'"
@@ -1092,10 +1408,75 @@ function launch(): void {
   margin-top: 10px;
 }
 
+.setup-java-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.setup-java-row > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
 .setup-note {
   margin-top: 8px;
   font-size: 10.5px;
+  line-height: 1.6;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.setup-memory-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.setup-memory-value {
+  min-width: 62px;
+  text-align: right;
+  font-family: var(--font-num);
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.setup-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.setup-field > span {
+  flex: 0 0 112px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.setup-field > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.setup-toggle-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 14px;
+}
+
+.setup-isolation-message {
+  margin-top: 9px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--rl-accent-soft);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.6;
 }
 
 .setup-foot {
@@ -1103,6 +1484,7 @@ function launch(): void {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-top: 12px;
   font-size: 10.5px;
   color: var(--text-muted);
@@ -1132,6 +1514,22 @@ function launch(): void {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.mod-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 12px;
+}
+
+.mod-filter :deep(.segmented-control) {
+  flex: 1;
+  min-width: 0;
+}
+
+.mod-filter .fluent-button {
+  flex-shrink: 0;
 }
 
 .mod-issues {

@@ -184,8 +184,8 @@ onBeforeUnmount(() => {
   gap: 3px;
   padding: 14px 10px;
   border-right: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-card-solid) 45%, transparent);
-  backdrop-filter: blur(18px);
+  background: color-mix(in srgb, var(--bg-card-solid) 66%, transparent);
+  backdrop-filter: var(--app-bg-blur-filter, none);
   overflow-x: hidden;
   overflow-y: auto;
 }

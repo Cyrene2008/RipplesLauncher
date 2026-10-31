@@ -38,9 +38,27 @@ export interface InstanceSummary {
 export interface InstanceSettings {
   javaMode: 'auto' | 'custom'
   javaPath: string
+  memoryMode: 'global' | 'auto' | 'custom'
   memoryMb: number | null
+  memoryOptimize: boolean
+  gcMode: 'auto' | 'g1' | 'g1_tuned' | 'zgc' | 'zgc_gen' | 'none'
   jvmArgs: string
   gameArgs: string
+  preLaunchCommand: string
+  serverLogin: 'inherit' | 'online' | 'offline'
+  disableLwjglUnsafe: boolean
+  useHighPerformanceGpu: boolean
+}
+
+export interface IsolationResult {
+  isolated: boolean
+  message: string
+}
+
+export interface LoaderVersionInfo {
+  version: string
+  label: string
+  stable: boolean
 }
 
 export interface ResourceEntry {
@@ -244,6 +262,36 @@ export interface ModrinthTranslation {
   translated: string
   original: string
   translatedAt: string
+}
+
+export interface CurseForgeHit {
+  projectId: string
+  slug: string
+  title: string
+  description: string
+  iconUrl: string
+  downloads: number
+  gameVersions: string[]
+  loaders: string[]
+  projectType: string
+}
+
+export interface CurseForgeSearch {
+  hits: CurseForgeHit[]
+  totalHits: number
+}
+
+export interface InstallProject {
+  source: 'modrinth' | 'curseforge'
+  projectId: string
+  slug: string
+  title: string
+  description: string
+  iconUrl: string
+  downloads: number
+  gameVersions: string[]
+  loaders: string[]
+  projectType: string
 }
 
 export interface MemoryStatus {

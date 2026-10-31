@@ -34,6 +34,8 @@ const shellStyle = computed(() => ({
   '--app-bg-opacity': String(settings.backgroundOpacity / 100),
   '--app-window-opacity': String(settings.backgroundOpacity / 100),
   '--app-bg-blur': `${settings.backgroundBlur}px`,
+  '--app-bg-blur-filter':
+    settings.backgroundBlur > 0 ? `blur(${settings.backgroundBlur}px)` : 'none',
 }))
 
 async function playMusic(): Promise<void> {
@@ -166,7 +168,13 @@ const statusLabel = computed(() => {
 }
 
 .app-shell.has-background {
-  background: color-mix(in srgb, var(--bg-base) 45%, transparent);
+  --bg-card: rgba(255, 255, 255, 0.94);
+  --bg-acrylic: rgba(255, 252, 254, 0.97);
+  background-color: color-mix(
+    in srgb,
+    var(--bg-base) calc(var(--app-window-opacity, 0.7) * 100%),
+    transparent
+  );
 }
 
 .app-titlebar,
@@ -212,8 +220,7 @@ const statusLabel = computed(() => {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: color-mix(in srgb, var(--bg-base) 10%, transparent);
-  backdrop-filter: blur(20px);
+  background: transparent;
 }
 
 .app-body > * {
@@ -230,10 +237,10 @@ const statusLabel = computed(() => {
   gap: 14px;
   padding: 0 16px;
   border-top: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-card-solid) 62%, transparent);
+  background: color-mix(in srgb, var(--bg-card-solid) 74%, transparent);
   color: var(--text-muted);
   font-size: 11.5px;
-  backdrop-filter: blur(20px);
+  backdrop-filter: var(--app-bg-blur-filter, none);
 }
 
 .statusbar-item {

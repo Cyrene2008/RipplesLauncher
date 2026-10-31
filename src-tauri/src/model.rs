@@ -143,6 +143,18 @@ pub struct LaunchOptions {
     pub authlib_agent_path: String,
     #[serde(default)]
     pub authlib_server_url: String,
+    #[serde(default)]
+    pub gc_mode: String,
+    #[serde(default)]
+    pub memory_optimize: bool,
+    #[serde(default)]
+    pub pre_launch_command: String,
+    #[serde(default)]
+    pub server_login: String,
+    #[serde(default)]
+    pub disable_lwjgl_unsafe: bool,
+    #[serde(default)]
+    pub use_high_performance_gpu: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

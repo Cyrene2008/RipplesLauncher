@@ -6,6 +6,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GameProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub skin_url: String,
+    #[serde(default)]
+    pub authlib_server_url: String,
+    #[serde(default)]
+    pub authlib_agent_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -51,6 +70,10 @@ pub struct AppSettings {
     pub authlib_server_url: String,
     #[serde(default)]
     pub authlib_agent_path: String,
+    #[serde(default)]
+    pub profiles: Vec<GameProfile>,
+    #[serde(default)]
+    pub active_profile_id: String,
     #[serde(default)]
     pub background_image: String,
     #[serde(default = "default_background_opacity")]
@@ -100,6 +123,8 @@ impl Default for AppSettings {
             account_mode: default_account_mode(),
             authlib_server_url: String::new(),
             authlib_agent_path: String::new(),
+            profiles: Vec::new(),
+            active_profile_id: String::new(),
             background_image: String::new(),
             background_opacity: default_background_opacity(),
             background_blur: 0,
@@ -186,12 +211,26 @@ pub struct InstanceSettings {
     pub java_mode: String,
     #[serde(default)]
     pub java_path: String,
+    #[serde(default = "default_memory_mode")]
+    pub memory_mode: String,
     #[serde(default)]
     pub memory_mb: Option<u32>,
+    #[serde(default)]
+    pub memory_optimize: bool,
+    #[serde(default = "default_gc_mode")]
+    pub gc_mode: String,
     #[serde(default)]
     pub jvm_args: String,
     #[serde(default)]
     pub game_args: String,
+    #[serde(default)]
+    pub pre_launch_command: String,
+    #[serde(default = "default_server_login")]
+    pub server_login: String,
+    #[serde(default)]
+    pub disable_lwjgl_unsafe: bool,
+    #[serde(default)]
+    pub use_high_performance_gpu: bool,
 }
 
 impl Default for InstanceSettings {
@@ -199,15 +238,34 @@ impl Default for InstanceSettings {
         Self {
             java_mode: default_java_mode(),
             java_path: String::new(),
+            memory_mode: default_memory_mode(),
             memory_mb: None,
+            memory_optimize: false,
+            gc_mode: default_gc_mode(),
             jvm_args: String::new(),
             game_args: String::new(),
+            pre_launch_command: String::new(),
+            server_login: default_server_login(),
+            disable_lwjgl_unsafe: false,
+            use_high_performance_gpu: false,
         }
     }
 }
 
 fn default_java_mode() -> String {
     "auto".to_string()
+}
+
+fn default_memory_mode() -> String {
+    "global".to_string()
+}
+
+fn default_gc_mode() -> String {
+    "auto".to_string()
+}
+
+fn default_server_login() -> String {
+    "inherit".to_string()
 }
 
 fn instance_key(game_dir: &str, instance_id: &str) -> String {

@@ -19,24 +19,31 @@ const active = computed(() => app.activeInstance)
 const microsoftProfile = computed(() =>
   settings.accountMode === 'microsoft' ? account.state.account : null,
 )
+const currentProfile = computed(() => settings.activeProfile)
 const microsoftConnected = computed(
   () => settings.accountMode === 'microsoft' && account.state.connected,
 )
 const displayName = computed(() => {
+  if (currentProfile.value) return currentProfile.value.name
   if (microsoftProfile.value) return microsoftProfile.value.name
-  if (settings.accountMode === 'microsoft') return '还没有登录'
   return settings.offlineUsername || 'Ripple'
 })
 const accountNote = computed(() => {
+  if (currentProfile.value?.kind === 'offline') return '当前为离线模式'
+  if (currentProfile.value?.kind === 'authlib') return '第三方认证 · 本地档案'
   if (settings.accountMode === 'microsoft') {
     return microsoftConnected.value ? '微软正版 · 已登录' : '去账号页把门推开'
   }
   return '离线档案 · 只在这台电脑上'
 })
 const accountInitial = computed(() =>
-  (microsoftProfile.value?.name || settings.offlineUsername || 'R').slice(0, 1).toUpperCase(),
+  (currentProfile.value?.name || microsoftProfile.value?.name || settings.offlineUsername || 'R')
+    .slice(0, 1)
+    .toUpperCase(),
 )
-const skinUrl = computed(() => microsoftProfile.value?.skinUrl || '')
+const skinUrl = computed(
+  () => currentProfile.value?.skinUrl || microsoftProfile.value?.skinUrl || '',
+)
 
 const launchLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在整理行囊……'

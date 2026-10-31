@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterView } from 'vue-router'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { FluentIcon, FluentInfoBar, FluentTheme } from 'vue-fluent-widgets'
+import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useAccountStore } from '@/stores/account'
 import { useDownloadStore } from '@/stores/download'
@@ -40,6 +42,13 @@ onMounted(async () => {
   media = window.matchMedia('(prefers-color-scheme: dark)')
   systemDark.value = media.matches
   media.addEventListener('change', onSystemTheme)
+  if (isTauri()) {
+    try {
+      await getCurrentWebview().setZoom(1.07)
+    } catch {
+      // Zoom is a nicety; the launcher still works at 100%.
+    }
+  }
   await settings.hydrate()
   void download.initialize()
   if (settings.accountMode === 'microsoft') {

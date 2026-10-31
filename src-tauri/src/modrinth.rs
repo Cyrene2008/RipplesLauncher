@@ -796,7 +796,7 @@ fn install_folder(project_type: &str) -> Result<&'static str, String> {
     }
 }
 
-fn datapack_target(game_dir: &str) -> Result<PathBuf, String> {
+pub(crate) fn datapack_target(game_dir: &str) -> Result<PathBuf, String> {
     let saves = Path::new(game_dir).join("saves");
     if !saves.is_dir() {
         return Err(

@@ -1,11 +1,23 @@
 import { defineStore } from 'pinia'
-import { reactive, ref, toRefs, watch } from 'vue'
+import { computed, reactive, ref, toRefs, watch } from 'vue'
 import { bridge, isTauri } from '@/lib/bridge'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type MaterialMode = 'mica' | 'acrylic' | 'solid'
 export type UpdateChannel = 'stable' | 'beta' | 'dev'
 export type AccountMode = 'offline' | 'microsoft' | 'authlib'
+
+export type ProfileKind = 'offline' | 'microsoft' | 'authlib'
+
+export interface GameProfile {
+  id: string
+  kind: ProfileKind
+  name: string
+  uuid?: string
+  skinUrl?: string
+  authlibServerUrl?: string
+  authlibAgentPath?: string
+}
 
 export interface SettingsState {
   theme: ThemeMode
@@ -30,6 +42,8 @@ export interface SettingsState {
   accountMode: AccountMode
   authlibServerUrl: string
   authlibAgentPath: string
+  profiles: GameProfile[]
+  activeProfileId: string
   backgroundImage: string
   backgroundOpacity: number
   backgroundBlur: number
@@ -69,6 +83,10 @@ function freshDefaults(): SettingsState {
     accountMode: 'offline',
     authlibServerUrl: '',
     authlibAgentPath: '',
+    profiles: [
+      { id: 'offline-default', kind: 'offline', name: 'Ripple' },
+    ],
+    activeProfileId: 'offline-default',
     backgroundImage: '',
     backgroundOpacity: 70,
     backgroundBlur: 0,
@@ -84,6 +102,30 @@ function freshDefaults(): SettingsState {
 }
 
 export const defaultSettings: SettingsState = freshDefaults()
+
+function migratedProfiles(value: Partial<SettingsState>): GameProfile[] {
+  const offlineName =
+    typeof value.offlineUsername === 'string' && value.offlineUsername.trim()
+      ? value.offlineUsername.trim()
+      : 'Ripple'
+  if (value.accountMode === 'microsoft') {
+    return [{ id: 'microsoft-pending', kind: 'microsoft', name: '微软账号' }]
+  }
+  if (value.accountMode === 'authlib') {
+    return [
+      {
+        id: 'authlib-default',
+        kind: 'authlib',
+        name: '第三方档案',
+        authlibServerUrl:
+          typeof value.authlibServerUrl === 'string' ? value.authlibServerUrl : '',
+        authlibAgentPath:
+          typeof value.authlibAgentPath === 'string' ? value.authlibAgentPath : '',
+      },
+    ]
+  }
+  return [{ id: 'offline-default', kind: 'offline', name: offlineName }]
+}
 
 function normalize(value: Partial<SettingsState>): SettingsState {
   return {
@@ -114,6 +156,23 @@ function normalize(value: Partial<SettingsState>): SettingsState {
       typeof value.authlibServerUrl === 'string' ? value.authlibServerUrl : '',
     authlibAgentPath:
       typeof value.authlibAgentPath === 'string' ? value.authlibAgentPath : '',
+    profiles:
+      Array.isArray(value.profiles) && value.profiles.length
+        ? value.profiles
+            .filter(
+              (item): item is GameProfile =>
+                Boolean(item) &&
+                typeof item.id === 'string' &&
+                typeof item.name === 'string' &&
+                ['offline', 'microsoft', 'authlib'].includes(String(item.kind)),
+            )
+            .map((item) => ({
+              ...item,
+              kind: item.kind as ProfileKind,
+            }))
+        : migratedProfiles(value),
+    activeProfileId:
+      typeof value.activeProfileId === 'string' ? value.activeProfileId : '',
   }
 }
 
@@ -162,6 +221,10 @@ export const useSettingsStore = defineStore('settings', () => {
       const loaded = await bridge.loadSettings()
       if (loaded) {
         Object.assign(state, normalize(loaded))
+        const initialProfileId = state.activeProfileId || state.profiles[0]?.id || ''
+        if (initialProfileId) {
+          setActiveProfile(initialProfileId)
+        }
       }
     } catch {
       // Browser preview or unreadable config: keep the localStorage copy.
@@ -174,10 +237,63 @@ export const useSettingsStore = defineStore('settings', () => {
     persist()
   }
 
+  const activeProfile = computed<GameProfile | null>(
+    () =>
+      state.profiles.find((profile) => profile.id === state.activeProfileId) ??
+      state.profiles[0] ??
+      null,
+  )
+
+  function setActiveProfile(id: string): void {
+    const profile = state.profiles.find((item) => item.id === id)
+    if (!profile) return
+    state.activeProfileId = profile.id
+    state.accountMode = profile.kind
+    if (profile.kind === 'offline') {
+      state.offlineUsername = profile.name
+    }
+    if (profile.kind === 'authlib') {
+      state.authlibServerUrl = profile.authlibServerUrl || state.authlibServerUrl
+      state.authlibAgentPath = profile.authlibAgentPath || state.authlibAgentPath
+    }
+  }
+
+  function upsertProfile(profile: GameProfile): void {
+    const existing = state.profiles.find(
+      (item) =>
+        item.id === profile.id ||
+        (profile.kind === 'microsoft' &&
+          item.kind === 'microsoft' &&
+          item.uuid &&
+          item.uuid === profile.uuid) ||
+        (item.kind === profile.kind && item.name === profile.name),
+    )
+    if (existing) {
+      Object.assign(existing, profile, { id: existing.id })
+      state.activeProfileId = existing.id
+    } else {
+      state.profiles.push(profile)
+      state.activeProfileId = profile.id
+    }
+    state.accountMode = profile.kind
+  }
+
+  function removeProfile(id: string): void {
+    if (state.profiles.length <= 1) return
+    state.profiles = state.profiles.filter((profile) => profile.id !== id)
+    if (state.activeProfileId === id) {
+      setActiveProfile(state.profiles[0]?.id ?? '')
+    }
+  }
+
   return {
     ...toRefs(state),
     ready,
+    activeProfile,
     hydrate,
     reset,
+    setActiveProfile,
+    upsertProfile,
+    removeProfile,
   }
 })

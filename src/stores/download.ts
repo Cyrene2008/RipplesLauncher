@@ -103,6 +103,7 @@ export const useDownloadStore = defineStore('download', () => {
     kind: string,
     javaPath = '',
     threads = 8,
+    loaderVersion = '',
   ): Promise<string> {
     starting.value = true
     try {
@@ -112,7 +113,41 @@ export const useDownloadStore = defineStore('download', () => {
         kind,
         javaPath,
         threads,
+        loaderVersion,
       )
+      ensureTask(result.taskId, result.versionId)
+      return result.taskId
+    } finally {
+      starting.value = false
+    }
+  }
+
+  async function startOptifine(params: {
+    gameDir: string
+    gameVersion: string
+    installerPath: string
+    javaPath?: string
+  }): Promise<string> {
+    starting.value = true
+    try {
+      const result = await bridge.startOptifineInstall(params)
+      ensureTask(result.taskId, result.versionId)
+      return result.taskId
+    } finally {
+      starting.value = false
+    }
+  }
+
+  async function startCurseForge(params: {
+    projectId: string
+    fileId: string
+    gameDir: string
+    kind: string
+    targetName?: string
+  }): Promise<string> {
+    starting.value = true
+    try {
+      const result = await bridge.startCurseForgeInstall(params)
       ensureTask(result.taskId, result.versionId)
       return result.taskId
     } finally {
@@ -161,6 +196,8 @@ export const useDownloadStore = defineStore('download', () => {
     initialize,
     start,
     startLoader,
+    startOptifine,
+    startCurseForge,
     startModrinth,
     cancel,
     clearFinished,

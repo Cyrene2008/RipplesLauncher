@@ -64,8 +64,8 @@ function close() {
   align-items: center;
   padding: 0 0 0 16px;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-card-solid) 68%, var(--bg-base));
-  backdrop-filter: blur(24px);
+  background: color-mix(in srgb, var(--bg-card-solid) 76%, var(--bg-base));
+  backdrop-filter: var(--app-bg-blur-filter, none);
   user-select: none;
   z-index: 20;
 }

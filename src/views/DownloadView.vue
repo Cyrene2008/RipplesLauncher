@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
   FluentCard,
@@ -11,11 +12,17 @@ import {
 } from 'vue-fluent-widgets'
 import SideDock from '@/components/SideDock.vue'
 import ModInstallDialog from '@/components/ModInstallDialog.vue'
-import { bridge } from '@/lib/bridge'
+import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useDownloadStore } from '@/stores/download'
 import { useSettingsStore } from '@/stores/settings'
-import type { ModrinthHit, ModrinthTranslation, VersionCatalog, VersionSummary } from '@/types'
+import type {
+  InstallProject,
+  LoaderVersionInfo,
+  ModrinthTranslation,
+  VersionCatalog,
+  VersionSummary,
+} from '@/types'
 
 const app = useAppStore()
 const downloads = useDownloadStore()
@@ -43,6 +50,12 @@ const catalogLoading = ref(false)
 const catalogError = ref('')
 const selectedVersion = ref<VersionSummary | null>(null)
 const selectedLoader = ref('vanilla')
+const loaderVersion = ref('')
+const loaderVersions = ref<LoaderVersionInfo[]>([])
+const loaderVersionsLoading = ref(false)
+const loaderVersionError = ref('')
+const optifineInstaller = ref('')
+const optifinePickError = ref('')
 const openGroups = ref<string[]>([])
 
 const installLoaderOptions = [
@@ -58,25 +71,23 @@ const installLoaderOptions = [
   {
     id: 'neoforge',
     label: 'NeoForge',
-    description: '安装器链路正在接入',
+    description: '官方安装器 · 需要本机 Java',
     icon: 'apps-20-regular',
-    disabled: true,
   },
   {
     id: 'optifine',
     label: 'OptiFine',
-    description: '需要手动选择本地安装包',
+    description: '选择本机官方安装器',
     icon: 'apps-20-regular',
-    disabled: true,
   },
 ]
-const hits = ref<ModrinthHit[]>([])
+const hits = ref<InstallProject[]>([])
 const totalHits = ref(0)
 const searching = ref(false)
 const searchError = ref('')
 const hasSearched = ref(false)
 const installOpen = ref(false)
-const installProject = ref<ModrinthHit | null>(null)
+const installProject = ref<InstallProject | null>(null)
 const installKind = ref('mod')
 const translations = ref<Record<string, ModrinthTranslation>>({})
 
@@ -87,6 +98,79 @@ const gameDirLabel = computed(
     settings.gameDirectory ||
     '默认的 .minecraft',
 )
+
+const supportsLoaderVersion = computed(() =>
+  ['fabric', 'quilt', 'forge', 'neoforge'].includes(selectedLoader.value),
+)
+
+const loaderVersionItems = computed(() =>
+  loaderVersions.value.map((row) => ({
+    label: row.label || row.version,
+    value: row.version,
+  })),
+)
+
+const installDisabled = computed(() => {
+  if (!selectedVersion.value || downloads.starting) return true
+  if (selectedLoader.value === 'optifine') return !optifineInstaller.value.trim()
+  if (supportsLoaderVersion.value) {
+    return loaderVersionsLoading.value || !loaderVersion.value
+  }
+  return false
+})
+
+let loaderVersionRequest = 0
+
+async function refreshLoaderVersions(): Promise<void> {
+  const version = selectedVersion.value
+  const request = ++loaderVersionRequest
+  loaderVersions.value = []
+  loaderVersion.value = ''
+  loaderVersionError.value = ''
+  if (!version || !supportsLoaderVersion.value) return
+
+  loaderVersionsLoading.value = true
+  try {
+    const rows = await bridge.listLoaderVersions(version.id, selectedLoader.value)
+    if (request !== loaderVersionRequest) return
+    loaderVersions.value = rows
+    loaderVersion.value = (rows.find((row) => row.stable) ?? rows[0])?.version ?? ''
+    if (!rows.length) {
+      loaderVersionError.value = '这个加载器还没有给该游戏版本准备可选项。'
+    }
+  } catch (error) {
+    if (request !== loaderVersionRequest) return
+    loaderVersionError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (request === loaderVersionRequest) {
+      loaderVersionsLoading.value = false
+    }
+  }
+}
+
+async function pickOptifineInstaller(): Promise<void> {
+  optifinePickError.value = ''
+  if (!isTauri()) {
+    optifinePickError.value = '桌面端才会打开文件选择器；预览里可以直接填路径。'
+    return
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'OptiFine 安装器', extensions: ['jar'] }],
+    })
+    if (typeof selected === 'string') {
+      optifineInstaller.value = selected
+    }
+  } catch (error) {
+    optifinePickError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+watch([selectedLoader, selectedVersion], () => {
+  void refreshLoaderVersions()
+})
 
 const sourceOptions = [
   { label: 'Modrinth', value: 'modrinth' },
@@ -212,8 +296,34 @@ async function installSelected(): Promise<void> {
     await installVersion(version)
     return
   }
+  if (selectedLoader.value === 'optifine') {
+    if (!optifineInstaller.value.trim()) {
+      optifinePickError.value = '先选一份本机的 OptiFine 官方安装器，人家才知道要运行哪个。'
+      return
+    }
+    try {
+      await downloads.startOptifine({
+        gameDir: app.activeInstance?.gameDir || settings.gameDirectory,
+        gameVersion: version.id,
+        installerPath: optifineInstaller.value.trim(),
+        javaPath: settings.javaPath,
+      })
+      app.setNotice({
+        severity: 'info',
+        title: '人家去请 OptiFine 进门',
+        message: `会在 ${version.id} 的世界里运行安装器；完成后记得刷新版本列表。`,
+      })
+    } catch (error) {
+      app.setNotice({
+        severity: 'error',
+        title: 'OptiFine 没有装好',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+    return
+  }
   const loader = installLoaderOptions.find((item) => item.id === selectedLoader.value)
-  if (!loader || loader.disabled) return
+  if (!loader) return
   try {
     await downloads.startLoader(
       app.activeInstance?.gameDir || settings.gameDirectory,
@@ -221,11 +331,12 @@ async function installSelected(): Promise<void> {
       selectedLoader.value,
       settings.javaPath,
       settings.downloadThreads,
+      loaderVersion.value,
     )
     app.setNotice({
       severity: 'info',
       title: '人家去准备加载器',
-      message: `${loader.label} 会装在 ${version.id} 上；缺少的原版文件要先准备好。`,
+      message: `${loader.label} ${loaderVersion.value} 会装在 ${version.id} 上；缺少的原版文件要先准备好。`,
     })
   } catch (error) {
     app.setNotice({
@@ -243,14 +354,17 @@ function formatCount(value: number): string {
   return String(value)
 }
 
-function translatedSummary(hit: ModrinthHit): string {
+function translatedSummary(hit: InstallProject): string {
   return translations.value[hit.projectId]?.translated || hit.description
 }
 
-async function loadTranslations(hits: ModrinthHit[]): Promise<void> {
-  if (!hits.length) return
+async function loadTranslations(hits: InstallProject[]): Promise<void> {
+  const ids = hits
+    .filter((hit) => hit.source === 'modrinth')
+    .map((hit) => hit.projectId)
+  if (!ids.length) return
   try {
-    const rows = await bridge.translateModrinth(hits.map((hit) => hit.projectId))
+    const rows = await bridge.translateModrinth(ids)
     const next = { ...translations.value }
     for (const row of rows) {
       if (row.translated.trim()) next[row.projectId] = row
@@ -263,30 +377,34 @@ async function loadTranslations(hits: ModrinthHit[]): Promise<void> {
 
 async function runSearch(): Promise<void> {
   if (isVanilla.value) return
-  if (source.value === 'curseforge') {
-    hasSearched.value = true
-    hits.value = []
-    totalHits.value = 0
-    searchError.value =
-      'CurseForge 的官方接口需要一份属于伙伴的 API Key……人家还没有拿到，所以这条路暂时只通到 Modrinth。'
-    return
-  }
 
   searching.value = true
   searchError.value = ''
   hasSearched.value = true
   try {
-    const result = await bridge.searchModrinth({
-      projectType: active.value,
-      query: search.value,
-      gameVersion: gameVersion.value,
-      loader: showLoader.value ? loader.value : '',
-      category: active.value === 'mod' && type.value !== 'all' ? type.value : '',
-      limit: 24,
-    })
-    hits.value = result.hits
-    totalHits.value = result.totalHits
-    void loadTranslations(result.hits)
+    if (source.value === 'curseforge') {
+      const result = await bridge.searchCurseForge({
+        projectType: active.value,
+        query: search.value,
+        gameVersion: gameVersion.value,
+        loader: showLoader.value ? loader.value : '',
+        limit: 24,
+      })
+      hits.value = result.hits.map((hit) => ({ ...hit, source: 'curseforge' as const }))
+      totalHits.value = result.totalHits
+    } else {
+      const result = await bridge.searchModrinth({
+        projectType: active.value,
+        query: search.value,
+        gameVersion: gameVersion.value,
+        loader: showLoader.value ? loader.value : '',
+        category: active.value === 'mod' && type.value !== 'all' ? type.value : '',
+        limit: 24,
+      })
+      hits.value = result.hits.map((hit) => ({ ...hit, source: 'modrinth' as const }))
+      totalHits.value = result.totalHits
+      void loadTranslations(hits.value)
+    }
   } catch (error) {
     searchError.value = error instanceof Error ? error.message : String(error)
     hits.value = []
@@ -305,7 +423,7 @@ function resetSearch(): void {
   void runSearch()
 }
 
-function openInstall(hit: ModrinthHit): void {
+function openInstall(hit: InstallProject): void {
   installProject.value = hit
   installKind.value = active.value
   installOpen.value = true
@@ -443,8 +561,7 @@ const categoryLead = computed(() => {
               :key="loader.id"
               type="button"
               class="loader-card"
-              :class="{ selected: selectedLoader === loader.id, disabled: loader.disabled }"
-              :disabled="loader.disabled"
+              :class="{ selected: selectedLoader === loader.id }"
               @click="selectedLoader = loader.id"
             >
               <FluentIcon :icon="loader.icon" :width="20" />
@@ -459,15 +576,58 @@ const categoryLead = computed(() => {
             </button>
           </div>
 
+          <div v-if="supportsLoaderVersion" class="loader-version-row">
+            <div class="loader-version-label">
+              <span>加载器版本</span>
+              <small>
+                {{
+                  loaderVersionsLoading
+                    ? '人家正在问官方源……'
+                    : loaderVersionError || '挑一个要装的版本，默认最新。'
+                }}
+              </small>
+            </div>
+            <FluentComboBox
+              v-model="loaderVersion"
+              :items="loaderVersionItems"
+              :disabled="loaderVersionsLoading || !loaderVersionItems.length"
+              placeholder="选择加载器版本"
+              class="loader-version-select"
+            />
+          </div>
+
+          <div v-if="selectedLoader === 'optifine'" class="optifine-picker">
+            <div class="loader-version-label">
+              <span>OptiFine 安装器</span>
+              <small>从 OptiFine 官网下载的安装器，启动器不内置、不分发。</small>
+            </div>
+            <div class="inline-control">
+              <FluentTextBox
+                v-model="optifineInstaller"
+                placeholder="OptiFine_xxx.jar 的本地路径"
+                clearable
+                class="grow"
+              />
+              <FluentButton variant="secondary" size="sm" @click="pickOptifineInstaller">
+                <FluentIcon icon="folder-20-regular" :width="14" />
+                选择安装器
+              </FluentButton>
+            </div>
+            <p v-if="optifinePickError" class="loader-version-error">{{ optifinePickError }}</p>
+          </div>
+
           <div class="install-action-bar">
             <span>安装到：{{ gameDirLabel }}</span>
             <FluentButton
               variant="primary"
-              :disabled="downloads.starting"
+              :disabled="installDisabled"
               @click="installSelected"
             >
-              <FluentIcon icon="arrow-download-20-regular" :width="15" />
-              开始下载
+              <FluentIcon
+                :icon="selectedLoader === 'optifine' ? 'play-20-regular' : 'arrow-download-20-regular'"
+                :width="15"
+              />
+              {{ selectedLoader === 'optifine' ? '运行安装器' : '开始下载' }}
             </FluentButton>
           </div>
         </FluentCard>
@@ -743,18 +903,14 @@ const categoryLead = computed(() => {
 
 .category-swap-enter-active,
 .category-swap-leave-active {
-  transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .category-swap-enter-from {
-  opacity: 0;
   transform: translateY(8px);
 }
 
 .category-swap-leave-to {
-  opacity: 0;
   transform: translateY(-5px);
 }
 
@@ -997,8 +1153,9 @@ const categoryLead = computed(() => {
 
 .install-head {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
+  gap: 8px;
 }
 
 .install-version-copy {
@@ -1086,6 +1243,66 @@ const categoryLead = computed(() => {
   border-top: 1px solid var(--border-subtle);
 }
 
+.loader-version-row,
+.optifine-picker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card-solid) 56%, transparent);
+}
+
+.loader-version-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.loader-version-label > span {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.loader-version-label small {
+  color: var(--text-muted);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.loader-version-select {
+  flex: 0 1 250px;
+  min-width: 0;
+}
+
+.optifine-picker {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.optifine-picker .inline-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.optifine-picker .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.loader-version-error {
+  margin: 0;
+  color: #c42b1c;
+  font-size: 10px;
+}
+
 .install-action-bar > span {
   color: var(--text-muted);
   font-size: 10.5px;
@@ -1164,7 +1381,7 @@ const categoryLead = computed(() => {
 }
 
 .version-row:nth-child(odd) {
-  background: color-mix(in srgb, var(--bg-card-solid) 48%, transparent);
+  background: color-mix(in srgb, var(--bg-card-solid) 68%, transparent);
 }
 
 .version-id {

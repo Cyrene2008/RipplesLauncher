@@ -1,6 +1,7 @@
 use crate::model::{
     CrashReport, ExportResult, ImportResult, InstanceSummary, LogTail, ModIssue, ResourceEntry,
 };
+use serde::Serialize;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
@@ -202,6 +203,83 @@ fn newest_log_time(content_dir: &Path) -> u64 {
         .map(|duration| duration.as_secs())
         .max()
         .unwrap_or(0)
+}
+
+const ISOLATION_DIRS: [&str; 5] = ["mods", "saves", "resourcepacks", "shaderpacks", "datapacks"];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationResult {
+    pub isolated: bool,
+    pub message: String,
+}
+
+pub fn set_version_isolation(
+    game_dir: &str,
+    instance_id: &str,
+    enabled: bool,
+) -> Result<IsolationResult, String> {
+    if instance_id.is_empty()
+        || instance_id.contains("..")
+        || instance_id.contains('/')
+        || instance_id.contains('\\')
+    {
+        return Err("这个名字里藏着不该有的小路……人家不敢往里走。".to_string());
+    }
+    let version_dir = PathBuf::from(game_dir).join("versions").join(instance_id);
+    if !version_dir.is_dir() {
+        return Err("这个世界的版本小房间没有找到……先刷新一下，好吗？".to_string());
+    }
+
+    if enabled {
+        for folder in ISOLATION_DIRS {
+            fs::create_dir_all(version_dir.join(folder))
+                .map_err(|error| format!("{folder} 文件夹没有建好……{error}"))?;
+        }
+        return Ok(IsolationResult {
+            isolated: true,
+            message: "这个世界的行囊已经单独收好了。".to_string(),
+        });
+    }
+
+    let mut occupied = Vec::new();
+    for folder in ISOLATION_DIRS {
+        let path = version_dir.join(folder);
+        if !path.is_dir() {
+            continue;
+        }
+        let has_content = fs::read_dir(&path)
+            .map(|mut entries| entries.any(|entry| entry.is_ok()))
+            .unwrap_or(false);
+        if has_content {
+            occupied.push(folder);
+        }
+    }
+    if !occupied.is_empty() {
+        return Ok(IsolationResult {
+            isolated: true,
+            message: format!(
+                "{} 里还住着东西，人家没有动它们；先把它们收走，再关隔离，好吗？",
+                occupied.join("、")
+            ),
+        });
+    }
+    for folder in ISOLATION_DIRS {
+        let path = version_dir.join(folder);
+        if path.is_dir() {
+            fs::remove_dir(&path).map_err(|error| format!("{folder} 文件夹没有收好……{error}"))?;
+        }
+    }
+
+    let isolated = is_version_isolated(&version_dir);
+    let message = if !isolated {
+        "已经重新和世界共用行囊了。".to_string()
+    } else if version_dir.join("options.txt").is_file() {
+        "这个版本还留着自己的 options.txt，所以仍然算隔离状态；人家没有删它。".to_string()
+    } else {
+        "这个版本还带着 PCL 的独立标记，所以仍然算隔离状态；人家没有动它。".to_string()
+    };
+    Ok(IsolationResult { isolated, message })
 }
 
 pub(crate) fn is_version_isolated(version_dir: &Path) -> bool {
@@ -2297,6 +2375,38 @@ side="BOTH"
         assert!(!vanilla.isolated);
         assert_eq!(Path::new(&vanilla.content_dir), root.as_path());
         assert_eq!(vanilla.mod_count, 0);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn toggles_version_isolation_without_deleting_content() {
+        let root = std::env::temp_dir().join(format!(
+            "ripples-isolation-toggle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let version = root.join("versions").join("TEST");
+        fs::create_dir_all(&version).unwrap();
+        let root_text = root.to_string_lossy().to_string();
+
+        let on = set_version_isolation(&root_text, "TEST", true).expect("enable");
+        assert!(on.isolated);
+        assert!(version.join("mods").is_dir());
+        assert!(version.join("saves").is_dir());
+
+        fs::write(version.join("mods").join("example.jar"), b"mod").unwrap();
+        let kept = set_version_isolation(&root_text, "TEST", false).expect("keep");
+        assert!(kept.isolated);
+        assert!(version.join("mods").join("example.jar").is_file());
+
+        fs::remove_file(version.join("mods").join("example.jar")).unwrap();
+        let off = set_version_isolation(&root_text, "TEST", false).expect("disable");
+        assert!(!off.isolated);
+        assert!(!version.join("mods").exists());
 
         let _ = fs::remove_dir_all(&root);
     }

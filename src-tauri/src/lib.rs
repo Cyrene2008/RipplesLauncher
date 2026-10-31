@@ -1,6 +1,7 @@
 mod auth;
 mod commands;
 mod config;
+mod curseforge;
 mod download;
 mod instance;
 mod java;
@@ -22,6 +23,7 @@ pub fn run() {
             commands::save_settings,
             commands::load_instance_settings,
             commands::save_instance_settings,
+            commands::set_instance_isolation,
             commands::get_app_info,
             commands::detect_java,
             commands::prepare_memory,
@@ -47,10 +49,15 @@ pub fn run() {
             commands::fetch_vanilla_catalog,
             commands::start_vanilla_install,
             commands::start_loader_install,
+            commands::list_loader_versions,
+            commands::start_optifine_install,
             commands::search_modrinth,
             commands::fetch_modrinth_versions,
             commands::translate_modrinth,
             commands::start_modrinth_install,
+            commands::search_curseforge,
+            commands::fetch_curseforge_files,
+            commands::start_curseforge_install,
             commands::cancel_download,
             commands::account_state,
             commands::logout_account,

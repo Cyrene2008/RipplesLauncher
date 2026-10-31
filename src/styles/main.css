@@ -23,6 +23,7 @@
   --accent-200: color-mix(in srgb, var(--accent), white 72%);
   --accent-50: color-mix(in srgb, var(--accent), white 92%);
   --rl-accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: transparent !important;
 }
 
 .fluent-theme.theme-light {
@@ -43,8 +44,9 @@
   --shadow-2: 0 1px 2px rgba(94, 44, 78, 0.035), 0 2px 8px rgba(94, 44, 78, 0.035);
   --shadow-4: 0 4px 14px rgba(94, 44, 78, 0.05), 0 1px 3px rgba(94, 44, 78, 0.04);
   --shadow-8: 0 10px 28px rgba(94, 44, 78, 0.08), 0 2px 6px rgba(94, 44, 78, 0.04);
-  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-display: 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-num: 'Bahnschrift', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
 }
 
 /* Teleported Fluent popups (ComboBox, menus) live under <body>, outside the
@@ -68,7 +70,8 @@ body[data-rl-theme='light'] {
   --shadow-2: 0 1px 2px rgba(94, 44, 78, 0.035), 0 2px 8px rgba(94, 44, 78, 0.035);
   --shadow-4: 0 4px 14px rgba(94, 44, 78, 0.05), 0 1px 3px rgba(94, 44, 78, 0.04);
   --shadow-8: 0 10px 28px rgba(94, 44, 78, 0.08), 0 2px 6px rgba(94, 44, 78, 0.04);
-  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-num: 'Bahnschrift', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
 }
 
 body .combo-box-dropdown,
@@ -118,6 +121,8 @@ body .combo-box-dropdown .dropdown-item.is-selected {
 
 body {
   background: transparent;
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 400;
 }
 
 html,
@@ -173,6 +178,18 @@ pre,
   font-weight: 650;
   letter-spacing: -0.3px;
   color: var(--text-primary);
+}
+
+/* When a wallpaper is present, keep headings legible without hiding the art. */
+.app-shell.has-background .page-heading h1,
+.app-shell.has-background .page-heading p,
+.app-shell.has-background .section-title,
+.app-shell.has-background .panel-kicker,
+.app-shell.has-background .dock-title,
+.app-shell.has-background .install-version-copy p {
+  text-shadow:
+    0 1px 1px color-mix(in srgb, var(--bg-base) 88%, transparent),
+    0 0 14px color-mix(in srgb, var(--bg-base) 76%, transparent);
 }
 
 .page-heading p {
@@ -280,40 +297,32 @@ pre,
 
 @keyframes page-in {
   from {
-    opacity: 0;
     transform: translateY(10px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
 
 @keyframes rl-rise-in {
   from {
-    opacity: 0;
     transform: translateY(9px) scale(0.995);
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 
 .dock-swap-enter-active,
 .dock-swap-leave-active {
-  transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dock-swap-enter-from {
-  opacity: 0;
   transform: translateX(8px);
 }
 
 .dock-swap-leave-to {
-  opacity: 0;
   transform: translateX(-6px);
 }
 

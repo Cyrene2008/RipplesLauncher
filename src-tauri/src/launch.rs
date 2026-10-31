@@ -177,6 +177,12 @@ pub fn spawn(
     jvm_args.push("-Dlog4j2.formatMsgNoLookups=true".to_string());
     jvm_args.push("-Dminecraft.launcher.brand=RipplesLauncher".to_string());
     jvm_args.push("-Dminecraft.launcher.version=26.0.0".to_string());
+    append_gc_args(&mut jvm_args, options, &mut warnings);
+    if options.disable_lwjgl_unsafe
+        && !has_jvm_arg(&jvm_args, "-Dorg.lwjgl.system.allocator=system")
+    {
+        jvm_args.push("-Dorg.lwjgl.system.allocator=system".to_string());
+    }
 
     if options.account_mode == "authlib" {
         let agent = options.authlib_agent_path.trim();
@@ -261,6 +267,8 @@ pub fn spawn(
         game_args.push(options.username.clone());
     }
 
+    run_pre_launch_command(&content_dir, &options.pre_launch_command, &mut warnings)?;
+
     let logs_dir = content_dir.join("logs");
     fs::create_dir_all(&logs_dir).map_err(|error| error.to_string())?;
     let timestamp = SystemTime::now()
@@ -281,6 +289,10 @@ pub fn spawn(
         .stderr(Stdio::from(error_file));
     #[cfg(target_os = "windows")]
     command.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(target_os = "windows")]
+    if options.use_high_performance_gpu {
+        command.env("SHIM_MCCOMPAT", "0x800000001");
+    }
 
     let child = command
         .spawn()
@@ -305,6 +317,163 @@ pub fn spawn(
         },
         child,
     ))
+}
+
+fn has_jvm_arg(args: &[String], needle: &str) -> bool {
+    args.iter().any(|argument| argument == needle)
+}
+
+fn push_jvm_flag(args: &mut Vec<String>, flag: &str) {
+    if !has_jvm_arg(args, flag) {
+        args.push(flag.to_string());
+    }
+}
+
+fn append_gc_args(args: &mut Vec<String>, options: &LaunchOptions, warnings: &mut Vec<String>) {
+    let mode = options.gc_mode.trim().to_ascii_lowercase();
+    let explicit = matches!(mode.as_str(), "g1" | "g1_tuned" | "zgc" | "zgc_gen");
+    if explicit {
+        args.retain(|argument| {
+            !(argument.starts_with("-XX:+Use") && argument.ends_with("GC"))
+                && argument != "-XX:+ZGenerational"
+        });
+    }
+    let mut g1_selected = false;
+    match mode.as_str() {
+        "g1" | "g1_tuned" => {
+            push_jvm_flag(args, "-XX:+UseG1GC");
+            g1_selected = true;
+        }
+        "zgc" | "zgc_gen" => {
+            if options.java_major == 0 || options.java_major < 15 {
+                warnings
+                    .push("这个 Java 还不认识 ZGC，人家改用 JVM 默认的垃圾回收器了。".to_string());
+            } else {
+                push_jvm_flag(args, "-XX:+UseZGC");
+                if mode == "zgc_gen" {
+                    if options.java_major >= 21 {
+                        push_jvm_flag(args, "-XX:+ZGenerational");
+                    } else {
+                        warnings.push("分代 ZGC 需要 Java 21 以上，这次先用普通 ZGC。".to_string());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
+    if mode == "g1_tuned" {
+        for flag in [
+            "-XX:+ParallelRefProcEnabled",
+            "-XX:MaxGCPauseMillis=50",
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:G1NewSizePercent=30",
+            "-XX:G1MaxNewSizePercent=40",
+            "-XX:G1HeapRegionSize=8M",
+            "-XX:G1ReservePercent=20",
+            "-XX:G1HeapWastePercent=5",
+            "-XX:G1MixedGCCountTarget=4",
+            "-XX:InitiatingHeapOccupancyPercent=15",
+            "-XX:G1MixedGCLiveThresholdPercent=90",
+            "-XX:G1RSetUpdatingPauseTimePercent=5",
+            "-XX:SurvivorRatio=32",
+            "-XX:MaxTenuringThreshold=1",
+        ] {
+            push_jvm_flag(args, flag);
+        }
+    }
+
+    if options.memory_optimize {
+        if matches!(mode.as_str(), "" | "auto" | "g1") {
+            args.retain(|argument| {
+                !(argument.starts_with("-XX:+Use") && argument.ends_with("GC"))
+                    || argument == "-XX:+UseG1GC"
+            });
+            if !g1_selected {
+                push_jvm_flag(args, "-XX:+UseG1GC");
+            }
+            for flag in [
+                "-XX:+ParallelRefProcEnabled",
+                "-XX:MaxGCPauseMillis=200",
+                "-XX:+UnlockExperimentalVMOptions",
+                "-XX:+DisableExplicitGC",
+                "-XX:+AlwaysPreTouch",
+                "-XX:G1NewSizePercent=30",
+                "-XX:G1MaxNewSizePercent=40",
+                "-XX:G1HeapRegionSize=8M",
+                "-XX:G1ReservePercent=20",
+                "-XX:G1HeapWastePercent=5",
+                "-XX:G1MixedGCCountTarget=4",
+                "-XX:InitiatingHeapOccupancyPercent=15",
+                "-XX:G1MixedGCLiveThresholdPercent=90",
+                "-XX:G1RSetUpdatingPauseTimePercent=5",
+                "-XX:SurvivorRatio=32",
+                "-XX:MaxTenuringThreshold=1",
+                "-XX:+PerfDisableSharedMem",
+            ] {
+                push_jvm_flag(args, flag);
+            }
+        } else if mode == "g1_tuned" {
+            // 调优 G1 已经带着更细的参数，不再叠加第二套。
+        } else {
+            warnings.push(
+                "内存优化参数是给 G1 准备的，和现在的 GC 选择不搭，人家就不硬塞了。".to_string(),
+            );
+        }
+    }
+}
+
+fn run_pre_launch_command(
+    content_dir: &Path,
+    raw: &str,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.arg("/C").arg(raw);
+        command
+    } else {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(raw);
+        command
+    };
+    command
+        .current_dir(content_dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let output = command
+        .output()
+        .map_err(|error| format!("启动前命令没有跑起来……{error}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail = detail.trim();
+        let detail = if detail.chars().count() > 300 {
+            detail.chars().take(300).collect::<String>()
+        } else {
+            detail.to_string()
+        };
+        return Err(format!(
+            "启动前命令没有走完……（退出码 {}）{}",
+            output
+                .status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "未知".to_string()),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!("：{detail}")
+            }
+        ));
+    }
+    warnings.push("启动前命令已经跑完。".to_string());
+    Ok(())
 }
 
 fn load_effective_version(
@@ -878,5 +1047,66 @@ fn quote_argument(argument: &str) -> String {
         format!("\"{}\"", argument.replace('"', "\\\""))
     } else {
         argument.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn options() -> LaunchOptions {
+        serde_json::from_value(json!({
+            "javaPath": "java",
+            "memoryMb": 4096,
+            "username": "Ripple",
+            "width": 0,
+            "height": 0
+        }))
+        .expect("launch options")
+    }
+
+    #[test]
+    fn tuned_g1_replaces_other_gc_flags() {
+        let mut options = options();
+        options.gc_mode = "g1_tuned".to_string();
+        options.java_major = 21;
+        let mut args = vec!["-XX:+UseZGC".to_string()];
+        let mut warnings = Vec::new();
+        append_gc_args(&mut args, &options, &mut warnings);
+        assert!(args.iter().any(|value| value == "-XX:+UseG1GC"));
+        assert!(!args.iter().any(|value| value == "-XX:+UseZGC"));
+        assert!(args.iter().any(|value| value == "-XX:MaxGCPauseMillis=50"));
+    }
+
+    #[test]
+    fn generational_zgc_falls_back_below_java_21() {
+        let mut options = options();
+        options.gc_mode = "zgc_gen".to_string();
+        options.java_major = 17;
+        let mut args = Vec::new();
+        let mut warnings = Vec::new();
+        append_gc_args(&mut args, &options, &mut warnings);
+        assert!(args.iter().any(|value| value == "-XX:+UseZGC"));
+        assert!(!args.iter().any(|value| value == "-XX:+ZGenerational"));
+        assert!(!warnings.is_empty());
+    }
+
+    #[test]
+    fn memory_optimize_does_not_stack_on_tuned_g1() {
+        let mut options = options();
+        options.gc_mode = "g1_tuned".to_string();
+        options.memory_optimize = true;
+        options.java_major = 21;
+        let mut args = Vec::new();
+        let mut warnings = Vec::new();
+        append_gc_args(&mut args, &options, &mut warnings);
+        assert_eq!(
+            args.iter()
+                .filter(|value| value.as_str() == "-XX:MaxGCPauseMillis=50")
+                .count(),
+            1
+        );
+        assert!(!args.iter().any(|value| value == "-XX:MaxGCPauseMillis=200"));
     }
 }

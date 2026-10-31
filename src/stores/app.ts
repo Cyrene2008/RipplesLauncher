@@ -198,7 +198,13 @@ export const useAppStore = defineStore('app', () => {
         return
       }
 
-      if (settings.accountMode === 'microsoft') {
+      const profile = settings.activeProfile
+      const accountMode = profile?.kind ?? settings.accountMode
+      const username = profile?.name || settings.offlineUsername || 'Ripple'
+      const authlibAgentPath = profile?.authlibAgentPath || settings.authlibAgentPath
+      const authlibServerUrl = profile?.authlibServerUrl || settings.authlibServerUrl
+
+      if (accountMode === 'microsoft') {
         if (!account.state.connected) {
           await account.restore()
         }
@@ -212,8 +218,13 @@ export const useAppStore = defineStore('app', () => {
       }
 
       launchState.value = 'launching'
-      let memoryMb = overrides?.memoryMb ?? settings.memoryMb
-      if (settings.memoryAuto && !overrides?.memoryMb) {
+      const memoryMode: InstanceSettings['memoryMode'] =
+        overrides?.memoryMode ?? (settings.memoryAuto ? 'auto' : 'global')
+      let memoryMb =
+        memoryMode === 'custom' && overrides?.memoryMb
+          ? overrides.memoryMb
+          : settings.memoryMb
+      if (memoryMode === 'auto' || (memoryMode === 'global' && settings.memoryAuto)) {
         try {
           const status = await bridge.prepareMemory()
           if (status.recommendedMb > 0) {
@@ -232,15 +243,21 @@ export const useAppStore = defineStore('app', () => {
       const result = await bridge.launchInstance(instance.gameDir, instance.id, {
         javaPath,
         memoryMb,
-        username: settings.offlineUsername || 'Ripple',
+        username,
         width: settings.windowWidth,
         height: settings.windowHeight,
         extraJvmArgs: overrides?.jvmArgs ?? '',
         extraGameArgs: overrides?.gameArgs ?? '',
         javaMajor: java?.major ?? 0,
-        accountMode: settings.accountMode,
-        authlibAgentPath: settings.authlibAgentPath,
-        authlibServerUrl: settings.authlibServerUrl,
+        accountMode,
+        authlibAgentPath,
+        authlibServerUrl,
+        gcMode: overrides?.gcMode ?? 'auto',
+        memoryOptimize: overrides?.memoryOptimize ?? false,
+        preLaunchCommand: overrides?.preLaunchCommand ?? '',
+        serverLogin: overrides?.serverLogin ?? 'inherit',
+        disableLwjglUnsafe: overrides?.disableLwjglUnsafe ?? false,
+        useHighPerformanceGpu: overrides?.useHighPerformanceGpu ?? false,
       })
       lastLaunchPid.value = result.pid
       if (lastExit.value?.pid !== result.pid) {
