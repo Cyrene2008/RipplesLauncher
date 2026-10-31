@@ -62,7 +62,7 @@ const rules: LogRule[] = [
   {
     id: 'graphics',
     pattern:
-      /OpenGL|GLFW error|Couldn't set pixel format|pixel format|The driver does not appear to support OpenGL|EXCEPTION_ACCESS_VIOLATION.*(nvoglv|atio|ig)/i,
+      /Couldn't set pixel format|GLFW error|The driver does not appear to support OpenGL|OpenGL.*(error|failed)|EXCEPTION_ACCESS_VIOLATION.*(nvoglv|atio|ig)/i,
     severity: 'warning',
     title: '显卡没有接住这束光……',
     detail: '世界在打开画面时遇到了驱动或 OpenGL 的问题。',

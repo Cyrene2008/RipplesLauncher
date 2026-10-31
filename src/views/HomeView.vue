@@ -46,6 +46,13 @@ const launchDisabled = computed(
     app.launchState === 'launching',
 )
 
+const ready = computed(() => Boolean(app.instances.length && settings.javaPath))
+const readyLabel = computed(() => {
+  if (!app.instances.length) return '本地优先 · 等待世界'
+  if (!settings.javaPath) return '本地优先 · 等待 Java'
+  return '本地优先 · 已就绪'
+})
+
 const stats = computed(() => [
   {
     label: '本地世界',
@@ -102,8 +109,8 @@ function launch(): void {
         <p>只照顾你电脑里的世界。人家把出发前的行囊理好，剩下的路，交给你。</p>
       </div>
       <div class="status-chip">
-        <span class="status-chip-dot" />
-        本地优先 · 已就绪
+        <span class="status-chip-dot" :class="{ ready }" />
+        {{ readyLabel }}
       </div>
     </header>
 
@@ -392,6 +399,11 @@ function launch(): void {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  background: #d9a441;
+  box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.12);
+}
+
+.status-chip-dot.ready {
   background: #3fbf8a;
   box-shadow: 0 0 0 3px rgba(63, 191, 138, 0.12);
 }
