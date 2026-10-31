@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { FluentIcon } from 'vue-fluent-widgets'
 import { isTauri } from '@/lib/bridge'
+import brandIcon from '@/assets/brand/cyrene-256.png'
 
 const isDesktop = isTauri()
 const maximized = ref(false)
@@ -31,11 +32,7 @@ function close() {
 <template>
   <header class="app-titlebar" data-tauri-drag-region @dblclick="toggleMaximize">
     <div class="titlebar-brand">
-      <span class="brand-mark" aria-hidden="true">
-        <span class="brand-ring ring-a" />
-        <span class="brand-ring ring-b" />
-        <span class="brand-core" />
-      </span>
+      <img class="brand-avatar" :src="brandIcon" alt="" aria-hidden="true" />
       <span class="brand-name">RipplesLauncher</span>
       <span class="brand-divider" />
       <span class="brand-sub">涟漪启动器</span>
@@ -85,39 +82,12 @@ function close() {
   z-index: 1;
 }
 
-.brand-mark {
-  position: relative;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.brand-core {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 52%, transparent);
-}
-
-.brand-ring {
-  position: absolute;
-  border: 1px solid color-mix(in srgb, var(--accent) 54%, transparent);
-  border-radius: 999px;
-}
-
-.ring-a {
-  width: 14px;
-  height: 14px;
-  opacity: 0.7;
-}
-
-.ring-b {
-  width: 20px;
-  height: 20px;
-  opacity: 0.28;
+.brand-avatar {
+  width: 27px;
+  height: 27px;
+  object-fit: contain;
+  border-radius: 9px;
+  filter: drop-shadow(0 2px 4px rgba(94, 44, 78, 0.16));
 }
 
 .brand-name {
