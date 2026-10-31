@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AppInfo,
+  InstanceSettings,
   InstanceSummary,
   JavaInfo,
   LogTail,
@@ -82,6 +83,18 @@ export const bridge = {
     return call('delete_instance', { gameDir, instanceId })
   },
 
+  loadInstanceSettings(gameDir: string, instanceId: string): Promise<InstanceSettings> {
+    return call('load_instance_settings', { gameDir, instanceId })
+  },
+
+  saveInstanceSettings(
+    gameDir: string,
+    instanceId: string,
+    settings: InstanceSettings,
+  ): Promise<void> {
+    return call('save_instance_settings', { gameDir, instanceId, settings })
+  },
+
   readLogTail(gameDir: string, maxLines = 240): Promise<LogTail> {
     return call(
       'read_log_tail',
@@ -119,6 +132,8 @@ export const bridge = {
       width: number
       height: number
       extraJvmArgs: string
+      extraGameArgs: string
+      javaMajor: number
     },
   ): Promise<LaunchResult> {
     return call(

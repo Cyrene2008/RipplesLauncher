@@ -12,6 +12,7 @@ export interface SettingsState {
   material: MaterialMode
   language: 'zh-CN' | 'en-US'
   gameDirectory: string
+  gameFolders: string[]
   javaPath: string
   memoryMb: number
   windowWidth: number
@@ -35,6 +36,7 @@ function freshDefaults(): SettingsState {
     material: 'mica',
     language: 'zh-CN',
     gameDirectory: '',
+    gameFolders: [],
     javaPath: '',
     memoryMb: 4096,
     windowWidth: 1280,
@@ -61,6 +63,9 @@ function normalize(value: Partial<SettingsState>): SettingsState {
       : [],
     hiddenInstances: Array.isArray(value.hiddenInstances)
       ? value.hiddenInstances.filter((item): item is string => typeof item === 'string')
+      : [],
+    gameFolders: Array.isArray(value.gameFolders)
+      ? value.gameFolders.filter((item): item is string => typeof item === 'string')
       : [],
   }
 }

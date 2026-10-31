@@ -11,6 +11,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
+            commands::load_instance_settings,
+            commands::save_instance_settings,
             commands::get_app_info,
             commands::detect_java,
             commands::scan_instances,

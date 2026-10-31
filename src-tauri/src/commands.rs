@@ -1,4 +1,4 @@
-use crate::config::{self, AppSettings};
+use crate::config::{self, AppSettings, InstanceSettings};
 use crate::instance;
 use crate::java;
 use crate::launch;
@@ -28,6 +28,23 @@ pub fn load_settings() -> Result<Option<AppSettings>, String> {
 #[tauri::command(rename_all = "camelCase")]
 pub fn save_settings(settings: AppSettings) -> Result<(), String> {
     config::save_settings(&settings)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn load_instance_settings(
+    game_dir: String,
+    instance_id: String,
+) -> Result<InstanceSettings, String> {
+    config::load_instance_settings(&game_dir, &instance_id)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn save_instance_settings(
+    game_dir: String,
+    instance_id: String,
+    settings: InstanceSettings,
+) -> Result<(), String> {
+    config::save_instance_settings(&game_dir, &instance_id, &settings)
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -7,7 +7,7 @@ RipplesLauncher（涟漪启动器）是一个独立实现，不是 Plain Craft L
 - **Plain Craft Launcher 2** — <https://github.com/Meloong-Git/PCL>
   - 本项目在需求调研阶段阅读其公开仓库，用于理解页面结构、交互流程、设置项与启动链行为。
   - 本仓库**不包含** PCL2 的源代码、二进制、图片、字体、文案或其他素材。
-  - PCL2 使用自定义的《PCL 分发有限许可》，不是 OSI 开源许可。该许可对“大量参考并重新实现其实质功能”设有署名、命名、公开源码等条件；发布前请阅读 `docs/legal-boundaries.md` 并自行完成合规审查。
+  - PCL2 使用自定义的《PCL 分发有限许可》，不是 OSI 开源许可。RL 没有使用其代码/素材，该许可证通常不会自动延伸到 RL 的原创实现；但指南中“大量重新实现实质功能”的署名/命名说明、以及商标与不正当竞争边界，仍建议在发布前做一次法律审查。详见 `docs/legal-boundaries.md`。
 - **vue-fluent-widgets** — <https://github.com/Cyrene2008/VueFluentWidgets>
   - MIT License。通过 npm 以 `vue-fluent-widgets` 包引入。
 - **Vue 3 / Vue Router / Pinia** — MIT License。

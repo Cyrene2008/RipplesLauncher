@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { bridge, isTauri } from '@/lib/bridge'
-import type { AppInfo, InstanceSummary, JavaInfo, LaunchExit } from '@/types'
+import type { AppInfo, InstanceSettings, InstanceSummary, JavaInfo, LaunchExit } from '@/types'
 import { useSettingsStore } from './settings'
 
 export const useAppStore = defineStore('app', () => {
@@ -36,6 +36,20 @@ export const useAppStore = defineStore('app', () => {
     if (!javaList.value.length) return '还没有找到 Java 呀'
     const java = activeJava.value
     return java ? `Java ${java.major} 在等你` : `找到了 ${javaList.value.length} 个 Java`
+  })
+
+  const javaCompatible = computed(() => {
+    const instance = activeInstance.value
+    const java = activeJava.value
+    if (!instance || !java) return true
+    return java.major >= instance.javaVersion
+  })
+
+  const javaWarning = computed(() => {
+    const instance = activeInstance.value
+    const java = activeJava.value
+    if (!instance || !java || javaCompatible.value) return ''
+    return `这个世界需要 Java ${instance.javaVersion} 以上，当前 Java ${java.major}……去「习惯」里换一把更合适的钥匙，好吗？`
   })
 
   async function initialize(): Promise<void> {
@@ -83,7 +97,19 @@ export const useAppStore = defineStore('app', () => {
     loading.value = true
     lastError.value = ''
     try {
-      const result = await bridge.scanInstances(settings.gameDirectory || undefined)
+      const roots = [settings.gameDirectory, ...settings.gameFolders]
+        .map((root) => root.trim())
+        .filter(Boolean)
+      const lists = await Promise.all(
+        (roots.length ? roots : [undefined]).map((root) => bridge.scanInstances(root)),
+      )
+      const merged = new Map<string, InstanceSummary>()
+      for (const list of lists) {
+        for (const item of list) {
+          merged.set(item.versionDir.toLowerCase(), item)
+        }
+      }
+      const result = [...merged.values()].sort((a, b) => b.lastModified - a.lastModified)
       instances.value = result
       if (!activeInstanceId.value || !result.some((item) => item.id === activeInstanceId.value)) {
         activeInstanceId.value = result[0]?.id ?? ''
@@ -121,21 +147,41 @@ export const useAppStore = defineStore('app', () => {
       lastError.value = '伙伴，还没有选好要去的世界呢……先去「世界」页找找看，好吗？'
       return
     }
-    if (!settings.javaPath) {
-      lastError.value = '还没有找到能开门的 Java 呀……去「习惯」页挑一个本机的 Java，好吗？'
-      return
-    }
     launchState.value = 'preparing'
     lastError.value = ''
     try {
+      let overrides: InstanceSettings | null = null
+      try {
+        overrides = await bridge.loadInstanceSettings(instance.gameDir, instance.id)
+      } catch {
+        // Browser preview or unreadable overrides: follow global settings.
+      }
+      const javaPath =
+        overrides?.javaMode === 'custom' && overrides.javaPath
+          ? overrides.javaPath
+          : settings.javaPath
+      if (!javaPath) {
+        launchState.value = 'error'
+        lastError.value = '还没有找到能开门的 Java 呀……去「习惯」页挑一个本机的 Java，好吗？'
+        return
+      }
+      const java = javaList.value.find((item) => item.path === javaPath)
+      if (java && java.major < instance.javaVersion) {
+        launchState.value = 'error'
+        lastError.value = `这个世界需要 Java ${instance.javaVersion} 以上，当前 Java ${java.major}……换一把更合适的钥匙，好吗？`
+        return
+      }
+
       launchState.value = 'launching'
       const result = await bridge.launchInstance(instance.gameDir, instance.id, {
-        javaPath: settings.javaPath,
-        memoryMb: settings.memoryMb,
+        javaPath,
+        memoryMb: overrides?.memoryMb ?? settings.memoryMb,
         username: settings.offlineUsername || 'Ripple',
         width: settings.windowWidth,
         height: settings.windowHeight,
-        extraJvmArgs: '',
+        extraJvmArgs: overrides?.jvmArgs ?? '',
+        extraGameArgs: overrides?.gameArgs ?? '',
+        javaMajor: java?.major ?? 0,
       })
       lastLaunchPid.value = result.pid
       if (lastExit.value?.pid !== result.pid) {
@@ -167,6 +213,8 @@ export const useAppStore = defineStore('app', () => {
     activeInstance,
     activeJava,
     javaSummary,
+    javaCompatible,
+    javaWarning,
     loading,
     javaLoading,
     lastError,

@@ -69,7 +69,7 @@
 | Store | 状态 | 行为 |
 |---|---|---|
 | `useSettingsStore` | theme / accent / material / language / gameDirectory / javaPath / memoryMb / window / closeToTray / updateChannel / offlineUsername / favoriteInstances / hiddenInstances | `hydrate()`：优先读 Rust `settings.json`，浏览器回退 localStorage；深度 watch + 260ms 防抖写入；`reset()` |
-| `useAppStore` | appInfo / javaList / instances / activeInstanceId / loading / error / launchState / lastLaunchPid / lastExit | `initialize`、`refreshInstances`、`detectJava`、`setActiveInstance`、`launchActive`、`cancelLaunch`；监听 `launch-exit` |
+| `useAppStore` | appInfo / javaList / instances / activeInstanceId / loading / error / launchState / lastLaunchPid / lastExit | `initialize`、`refreshInstances`（主目录 + 附加目录合并）、`detectJava`、`setActiveInstance`、`launchActive`（先读实例覆盖）、`cancelLaunch`；监听 `launch-exit` |
 | `useTasksStore` | tasks / activeCount / recent / hasFinished | `create`、`setStep`、`setProgress`、`complete`、`fail`、`clearFinished` |
 
 设计约束：
@@ -112,6 +112,7 @@ cancelLaunch(pid)
 | 命令 | 作用 | 风险边界 |
 |---|---|---|
 | `load_settings` / `save_settings` | 读写 `settings.json`；原子替换、备份、损坏回退 | 只写配置目录；不含密码/Token |
+| `load_instance_settings` / `save_instance_settings` | 按 `gameDir::id` 读写每个世界的 Java/内存/JVM/游戏参数 | 只写 `instances.json` |
 | `get_app_info` | 返回名称/版本/平台/架构 | 只读 |
 | `detect_java` | 扫描 JAVA_HOME、PATH、常见 JDK 目录；执行 `java -XshowSettings:properties -version` | 只读；不执行目标代码 |
 | `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
@@ -132,8 +133,9 @@ cancelLaunch(pid)
 3. 去重后执行 `-XshowSettings:properties -version`（Windows 下 `CREATE_NO_WINDOW`）。
 4. 解析 `java.version`、`java.vendor`、`os.arch`；从版本号推导 major（支持 `1.8.0_xxx`）。
 5. 过滤 major < 5 或 > 120；判断 64 位；按 major 降序排序。
+6. 兼容性：实例 JSON 的 `javaVersion.majorVersion` 优先；否则从版本号推断（1.20.5+ → 21，1.18+ → 17，1.17 → 16，其余 8）。Forge/NeoForge/OptiFine 的特殊范围尚未加入。
 
-已知限制：还没有做 Java 兼容矩阵（MC 版本 / 加载器 / OptiFine / Forge 的特殊范围），也没有自动下载 JDK。下一步在“实例设置”里补。
+已知限制：还没有做完整 Java 兼容矩阵（Forge/NeoForge/OptiFine/LiteLoader 特殊范围），也没有自动下载 JDK。
 
 ### 3.3 实例扫描
 
@@ -165,18 +167,21 @@ cancelLaunch(pid)
 4. **Natives**：按 `natives` 分类器找 native jar；解压到 `versions/<id>/natives-rl`；跳过 `META-INF/`、`extract.exclude`、目录；使用 `enclosed_name` 防 Zip Slip。
 5. **Classpath**：版本核心 jar + 规则允许的 library artifact；缺失文件汇总后拒绝启动（避免启动到一半才崩）。
 6. **资源索引**：`assetIndex.id` 或 `assets` 或 `legacy`；索引缺失只警告，不阻止（有些实例仍能启动）。
-7. **参数**：JVM 模板 + 游戏模板；替换 `${classpath}`、`${natives_directory}`、`${game_directory}`、`${assets_root}`、`${assets_index_name}`、`${auth_player_name}`、`${auth_uuid}`、`${auth_access_token}`、`${user_type}`、`${version_type}`、`${resolution_width/height}` 等；补 `-Xmx/-Xms`、`-Dlog4j2.formatMsgNoLookups=true`、launcher brand/version；补缺失的 `--username/--gameDir/...`。
-8. **离线 UUID**：`MD5("OfflinePlayer:<name>")`，设置 version/variant 位，格式化为 UUID。
-9. **启动**：`java` + JVM 参数 + mainClass + 游戏参数；工作目录为游戏目录；stdout/stderr 写入 `logs/ripples-<timestamp>.log`；Windows 隐藏控制台；返回 PID/命令/日志路径/警告。
-10. **Watcher**：后台线程用 `try_wait` 轮询；退出时发出 `launch-exit`（PID、退出码、是否取消、日志路径）；`cancel_launch` 通过登记表设置停止标记并 kill 子进程。
+7. **参数**：JVM 模板 + 游戏模板；替换 `${classpath}`、`${natives_directory}`、`${game_directory}`、`${assets_root}`、`${assets_index_name}`、`${auth_player_name}`、`${auth_uuid}`、`${auth_access_token}`、`${user_type}`、`${version_type}`、`${resolution_width/height}` 等；补 `-Xmx/-Xms`、`-Dlog4j2.formatMsgNoLookups=true`、launcher brand/version；补缺失的 `--username/--gameDir/...`；追加实例 JVM/游戏参数。
+8. **兼容检查**：实例 JSON `javaVersion.majorVersion` 或推断值高于当前 Java major 时拒绝启动，并给出换 Java 的提示；前端也会先提示一次。
+9. **离线 UUID**：`MD5("OfflinePlayer:<name>")`，设置 version/variant 位，格式化为 UUID。
+10. **启动**：`java` + JVM 参数 + mainClass + 游戏参数；工作目录为游戏目录；stdout/stderr 写入 `logs/ripples-<timestamp>.log`；Windows 隐藏控制台；返回 PID/命令/日志路径/警告。
+11. **Watcher**：后台线程用 `try_wait` 轮询；退出时发出 `launch-exit`（PID、退出码、是否取消、日志路径）；`cancel_launch` 通过登记表设置停止标记并 kill 子进程。
 
 已知限制：
 
-- 还没有 watcher（窗口、日志阶段、退出码、崩溃分类）。
-- 还没有取消/杀进程。
-- 没有 Java/加载器兼容矩阵。
+- Watcher 只监听进程退出，还没有窗口检测、日志阶段、崩溃分类。
+- Java 兼容只做了基础最低版本，Forge/NeoForge/OptiFine/LiteLoader 特殊范围待补。
 - 没有资源对象完整性校验（只检查索引文件）。
 - 没有账号 Token/皮肤；只有离线。
+- 旧版 `minecraftArguments` 只做空白切分，未处理引号。
+- `os.version` 规则未实现，少数库可能选错。
+- 自定义命令/启动前命令不提供。
 - 旧版 `minecraftArguments` 只做空白切分，未处理引号。
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。
@@ -209,6 +214,7 @@ cancelLaunch(pid)
 当前：
 
 - 设置：`%APPDATA%/RipplesLauncher/settings.json`（Rust 读写；原子替换 + 备份；损坏自动回退）。
+- 实例设置：`%APPDATA%/RipplesLauncher/instances.json`（按 `gameDir::id` 保存 Java/内存/JVM/游戏参数）。
 - 浏览器预览：回退到 WebView `localStorage`，key `ripples.settings.v2`。
 - 游戏内容：用户自己的目录，RL 只读/重命名/移入回收站。
 - 日志：用户自己的 `logs`。
@@ -219,7 +225,7 @@ cancelLaunch(pid)
 ```text
 %APPDATA%/RipplesLauncher/
   settings.json        # 非机密设置（已落地）
-  instances.json       # 实例覆盖（可选）
+  instances.json       # 每实例覆盖（已落地）
   cache/               # 可重建缓存
   logs/                # 启动器日志（轮换）
 ```
@@ -244,7 +250,7 @@ bun run tauri:build
 当前验证结果（26.0.0）：
 
 - `bun run typecheck`：通过。
-- `bun run build`：通过；主包约 233 KB（图标子集优化后）。
+- `bun run build`：通过；主包约 235 KB（图标子集优化后）。
 - `cargo check`：通过。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。
 

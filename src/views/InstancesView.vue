@@ -329,6 +329,7 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
           <div class="instance-title-row">
             <h2>{{ instance.name }}</h2>
             <span class="rl-chip accent">{{ instance.loader }}</span>
+            <span class="rl-chip">Java {{ instance.javaVersion }}+</span>
             <span v-if="!instance.hasAssets" class="rl-chip warn">少了资源索引</span>
           </div>
           <div class="instance-sub">

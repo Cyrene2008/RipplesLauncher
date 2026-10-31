@@ -37,6 +37,7 @@ pub struct InstanceSummary {
     pub save_count: usize,
     pub last_modified: u64,
     pub has_assets: bool,
+    pub java_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +69,10 @@ pub struct LaunchOptions {
     pub height: u32,
     #[serde(default)]
     pub extra_jvm_args: String,
+    #[serde(default)]
+    pub extra_game_args: String,
+    #[serde(default)]
+    pub java_major: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -29,6 +29,15 @@ export interface InstanceSummary {
   saveCount: number
   lastModified: number
   hasAssets: boolean
+  javaVersion: number
+}
+
+export interface InstanceSettings {
+  javaMode: 'auto' | 'custom'
+  javaPath: string
+  memoryMb: number | null
+  jvmArgs: string
+  gameArgs: string
 }
 
 export interface ResourceEntry {

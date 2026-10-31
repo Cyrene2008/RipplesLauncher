@@ -23,6 +23,7 @@ struct EffectiveVersion {
     arguments: Option<Value>,
     minecraft_arguments: Option<String>,
     version_type: String,
+    java_version: Option<u32>,
 }
 
 pub fn spawn(
@@ -58,6 +59,14 @@ pub fn spawn(
     let effective = load_effective_version(&game_dir, instance_id, 0)?;
     if effective.main_class.trim().is_empty() {
         return Err("这一页少了 mainClass，世界不知道该从哪里醒来……".to_string());
+    }
+    if let Some(required) = effective.java_version {
+        if options.java_major > 0 && options.java_major < required {
+            return Err(format!(
+                "这扇门需要 Java {required} 以上，当前是 {}……去「习惯」里换一把更合适的钥匙，好吗？",
+                options.java_major
+            ));
+        }
     }
 
     let features = build_features(options);
@@ -168,6 +177,14 @@ pub fn spawn(
     }
 
     let mut game_args = collect_game_args(&effective, &features);
+    if !options.extra_game_args.trim().is_empty() {
+        game_args.extend(
+            options
+                .extra_game_args
+                .split_whitespace()
+                .map(str::to_string),
+        );
+    }
     ensure_game_flag(&mut game_args, "--username", &options.username);
     ensure_game_flag(&mut game_args, "--version", &effective.id);
     ensure_game_flag(&mut game_args, "--gameDir", &game_dir.to_string_lossy());
@@ -329,6 +346,11 @@ fn load_effective_version(
         .map(str::to_string)
         .or_else(|| parent.as_ref().map(|value| value.version_type.clone()))
         .unwrap_or_else(|| "RipplesLauncher".to_string());
+    let java_version = json
+        .pointer("/javaVersion/majorVersion")
+        .and_then(Value::as_u64)
+        .map(|value| value as u32)
+        .or_else(|| parent.as_ref().and_then(|value| value.java_version));
 
     Ok(EffectiveVersion {
         id,
@@ -339,6 +361,7 @@ fn load_effective_version(
         arguments,
         minecraft_arguments,
         version_type,
+        java_version,
     })
 }
 

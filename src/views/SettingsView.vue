@@ -20,6 +20,7 @@ const app = useAppStore()
 const settings = useSettingsStore()
 
 const resetDone = ref(false)
+const newFolder = ref('')
 
 const theme = computed({
   get: () => settings.theme,
@@ -88,6 +89,21 @@ function resetAll(): void {
 }
 
 function scanNow(): void {
+  void app.refreshInstances()
+}
+
+function addFolder(): void {
+  const folder = newFolder.value.trim()
+  if (!folder) return
+  if (!settings.gameFolders.includes(folder)) {
+    settings.gameFolders.push(folder)
+  }
+  newFolder.value = ''
+  void app.refreshInstances()
+}
+
+function removeFolder(index: number): void {
+  settings.gameFolders.splice(index, 1)
   void app.refreshInstances()
 }
 
@@ -206,6 +222,28 @@ function findJava(): void {
         </div>
       </FluentSettingsCard>
     </div>
+
+    <FluentSettingsCard
+      title="还有别的世界目录吗？"
+      description="可以加上更多 .minecraft 或实例父目录；扫描时人家会一起去看。"
+      icon="folder-20-regular"
+      class="full-card"
+    >
+      <div v-if="settings.gameFolders.length" class="folder-list">
+        <div v-for="(folder, index) in settings.gameFolders" :key="folder" class="folder-row">
+          <span class="rl-mono folder-path">{{ folder }}</span>
+          <button class="folder-remove" type="button" @click="removeFolder(index)">移出</button>
+        </div>
+      </div>
+      <div class="inline-control">
+        <FluentTextBox
+          v-model="newFolder"
+          placeholder="例如 D:\Minecraft\另一个目录"
+          class="grow"
+        />
+        <FluentButton variant="secondary" @click="addFolder">加入</FluentButton>
+      </div>
+    </FluentSettingsCard>
 
     <FluentSettingsCard
       title="留给世界的内存"
@@ -354,6 +392,48 @@ function findJava(): void {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-code);
+}
+
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-remove {
+  border: 0;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.folder-remove:hover {
+  color: #c42b1c;
+  background: rgba(196, 43, 28, 0.06);
 }
 
 .grow {

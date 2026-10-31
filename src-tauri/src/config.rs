@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,6 +17,8 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default)]
     pub game_directory: String,
+    #[serde(default)]
+    pub game_folders: Vec<String>,
     #[serde(default)]
     pub java_path: String,
     #[serde(default = "default_memory")]
@@ -50,6 +53,7 @@ impl Default for AppSettings {
             material: default_material(),
             language: default_language(),
             game_directory: String::new(),
+            game_folders: Vec::new(),
             java_path: String::new(),
             memory_mb: default_memory(),
             window_width: default_width(),
@@ -105,6 +109,109 @@ fn settings_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("RipplesLauncher")
         .join("settings.json")
+}
+
+fn instances_path() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("RipplesLauncher")
+        .join("instances.json")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceSettings {
+    #[serde(default = "default_java_mode")]
+    pub java_mode: String,
+    #[serde(default)]
+    pub java_path: String,
+    #[serde(default)]
+    pub memory_mb: Option<u32>,
+    #[serde(default)]
+    pub jvm_args: String,
+    #[serde(default)]
+    pub game_args: String,
+}
+
+impl Default for InstanceSettings {
+    fn default() -> Self {
+        Self {
+            java_mode: default_java_mode(),
+            java_path: String::new(),
+            memory_mb: None,
+            jvm_args: String::new(),
+            game_args: String::new(),
+        }
+    }
+}
+
+fn default_java_mode() -> String {
+    "auto".to_string()
+}
+
+fn instance_key(game_dir: &str, instance_id: &str) -> String {
+    let resolved = fs::canonicalize(game_dir)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|_| game_dir.to_string());
+    let trimmed = resolved.trim_end_matches(|character| character == '\\' || character == '/');
+    format!("{}::{}", trimmed.to_lowercase(), instance_id)
+}
+
+fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "这个文件没有家……人家不知道该放在哪里。".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("人家想给它安个家，可是没有成功……{error}"))?;
+
+    let temporary = path.with_extension("json.tmp");
+    let backup = path.with_extension("json.bak");
+    let text = serde_json::to_string_pretty(value)
+        .map_err(|error| format!("这份记录没有写成文字……{error}"))?;
+    fs::write(&temporary, text)
+        .map_err(|error| format!("人家想把它写下来，可是没有成功……{error}"))?;
+
+    if path.exists() {
+        let _ = fs::remove_file(&backup);
+        fs::rename(path, &backup).map_err(|error| format!("旧记录没有收好……{error}"))?;
+    }
+
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::rename(&backup, path);
+        return Err(format!("新记录没有放稳……{error}"));
+    }
+
+    let _ = fs::remove_file(&backup);
+    Ok(())
+}
+
+fn load_instance_settings_map() -> HashMap<String, InstanceSettings> {
+    let path = instances_path();
+    let Ok(text) = fs::read_to_string(&path) else {
+        return HashMap::new();
+    };
+    serde_json::from_str::<HashMap<String, InstanceSettings>>(&text).unwrap_or_default()
+}
+
+pub fn load_instance_settings(
+    game_dir: &str,
+    instance_id: &str,
+) -> Result<InstanceSettings, String> {
+    let map = load_instance_settings_map();
+    Ok(map
+        .get(&instance_key(game_dir, instance_id))
+        .cloned()
+        .unwrap_or_default())
+}
+
+pub fn save_instance_settings(
+    game_dir: &str,
+    instance_id: &str,
+    settings: &InstanceSettings,
+) -> Result<(), String> {
+    let mut map = load_instance_settings_map();
+    map.insert(instance_key(game_dir, instance_id), settings.clone());
+    write_json_atomic(&instances_path(), &map)
 }
 
 pub fn load_settings() -> Result<Option<AppSettings>, String> {

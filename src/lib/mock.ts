@@ -42,6 +42,7 @@ export const mockInstances: InstanceSummary[] = [
     saveCount: 6,
     lastModified: Date.now() / 1000 - 3600,
     hasAssets: true,
+    javaVersion: 21,
   },
   {
     id: '1.20.1-forge',
@@ -56,6 +57,7 @@ export const mockInstances: InstanceSummary[] = [
     saveCount: 3,
     lastModified: Date.now() / 1000 - 86400,
     hasAssets: true,
+    javaVersion: 17,
   },
 ]
 

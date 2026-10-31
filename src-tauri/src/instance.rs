@@ -149,6 +149,11 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
         let has_assets = fs::read_dir(&indexes)
             .map(|mut entries| entries.any(|entry| entry.is_ok()))
             .unwrap_or(false);
+        let java_version = json
+            .pointer("/javaVersion/majorVersion")
+            .and_then(Value::as_u64)
+            .map(|value| value as u32)
+            .unwrap_or_else(|| infer_java_major(&version));
 
         result.push(InstanceSummary {
             id: folder_name.clone(),
@@ -163,6 +168,7 @@ fn scan_game_dir(game_dir: &Path) -> Vec<InstanceSummary> {
             save_count,
             last_modified,
             has_assets,
+            java_version,
         });
     }
     result
@@ -192,6 +198,31 @@ fn find_version_json(version_dir: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn infer_java_major(version: &str) -> u32 {
+    let cleaned = version.trim().trim_start_matches('v');
+    let numeric = cleaned.strip_prefix("1.").unwrap_or(cleaned);
+    let mut parts =
+        numeric.split(|character: char| !character.is_ascii_digit() && character != '.');
+    let major = parts
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .unwrap_or(0);
+    let minor = parts
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .unwrap_or(0);
+
+    if major > 20 || (major == 20 && minor >= 5) {
+        21
+    } else if major >= 18 {
+        17
+    } else if major == 17 {
+        16
+    } else {
+        8
+    }
 }
 
 fn detect_loader(folder_name: &str, json: &Value) -> String {

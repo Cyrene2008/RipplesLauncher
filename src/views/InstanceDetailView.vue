@@ -4,22 +4,28 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   FluentButton,
   FluentCard,
+  FluentComboBox,
   FluentEmptyState,
   FluentIcon,
   FluentInfoBar,
   FluentSegmented,
+  FluentSettingsCard,
+  FluentSlider,
+  FluentTextBox,
 } from 'vue-fluent-widgets'
 import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
+import { useSettingsStore } from '@/stores/settings'
 import { useTasksStore } from '@/stores/tasks'
-import type { ResourceEntry } from '@/types'
+import type { InstanceSettings, ResourceEntry } from '@/types'
 
 const app = useAppStore()
+const settings = useSettingsStore()
 const tasks = useTasksStore()
 const route = useRoute()
 const router = useRouter()
 
-const tabValues = ['overview', 'mod', 'resourcepack', 'shaderpack', 'save']
+const tabValues = ['overview', 'setup', 'mod', 'resourcepack', 'shaderpack', 'save']
 const initialTab =
   typeof route.query.tab === 'string' && tabValues.includes(route.query.tab)
     ? route.query.tab
@@ -34,6 +40,18 @@ const batchBusy = ref(false)
 const deleteArmed = ref(false)
 let deleteTimer: number | undefined
 
+const setup = ref<InstanceSettings>({
+  javaMode: 'auto',
+  javaPath: '',
+  memoryMb: null,
+  jvmArgs: '',
+  gameArgs: '',
+})
+const setupReady = ref(false)
+const setupSaving = ref(false)
+const setupMessage = ref('')
+let setupTimer: number | undefined
+
 const selectableResources = computed(() =>
   resources.value.filter((item) => item.kind !== 'save'),
 )
@@ -45,6 +63,7 @@ const allSelected = computed(
 
 const tabs = [
   { label: '概览', value: 'overview' },
+  { label: '设置', value: 'setup' },
   { label: '模组', value: 'mod' },
   { label: '资源包', value: 'resourcepack' },
   { label: '光影', value: 'shaderpack' },
@@ -60,8 +79,82 @@ const activeTabLabel = computed(
   () => tabs.find((item) => item.value === tab.value)?.label ?? '概览',
 )
 
+const javaModeOptions = [
+  { label: '跟着习惯', value: 'auto' },
+  { label: '单独挑一把', value: 'custom' },
+]
+
+const javaMode = computed({
+  get: () => setup.value.javaMode,
+  set: (value: string) => {
+    setup.value.javaMode = value as 'auto' | 'custom'
+  },
+})
+
+const javaOptions = computed(() => [
+  { label: '跟着「习惯」里的 Java', value: '' },
+  ...app.javaList.map((java) => ({
+    label: `Java ${java.major} · ${java.vendor}`,
+    value: java.path,
+  })),
+])
+
+const setupMemory = computed({
+  get: () => setup.value.memoryMb ?? settings.memoryMb,
+  set: (value: number) => {
+    setup.value.memoryMb = value
+  },
+})
+
+async function loadSetup(): Promise<void> {
+  if (!instance.value) return
+  setupReady.value = false
+  try {
+    setup.value = await bridge.loadInstanceSettings(instance.value.gameDir, instance.value.id)
+  } catch {
+    setup.value = {
+      javaMode: 'auto',
+      javaPath: '',
+      memoryMb: null,
+      jvmArgs: '',
+      gameArgs: '',
+    }
+  }
+  setupReady.value = true
+}
+
+async function persistSetup(): Promise<void> {
+  if (!instance.value || !setupReady.value || setupSaving.value) return
+  setupSaving.value = true
+  try {
+    await bridge.saveInstanceSettings(instance.value.gameDir, instance.value.id, {
+      ...setup.value,
+    })
+    setupMessage.value = '已经收好了'
+    window.setTimeout(() => {
+      setupMessage.value = ''
+    }, 1800)
+  } catch {
+    setupMessage.value = '预览里只记在页面上……'
+  } finally {
+    setupSaving.value = false
+  }
+}
+
+watch(
+  setup,
+  () => {
+    if (!setupReady.value) return
+    if (setupTimer) window.clearTimeout(setupTimer)
+    setupTimer = window.setTimeout(() => {
+      void persistSetup()
+    }, 360)
+  },
+  { deep: true },
+)
+
 async function loadResources(kind: string): Promise<void> {
-  if (!instance.value || kind === 'overview') return
+  if (!instance.value || kind === 'overview' || kind === 'setup') return
   loadingResources.value = true
   resourceError.value = ''
   selectedPaths.value = []
@@ -82,6 +175,10 @@ async function loadResources(kind: string): Promise<void> {
 watch(
   [tab, instance],
   () => {
+    if (tab.value === 'setup') {
+      void loadSetup()
+      return
+    }
     void loadResources(tab.value)
   },
   { immediate: true },
@@ -282,6 +379,7 @@ function launch(): void {
           <div class="detail-chips">
             <span class="rl-chip accent">{{ instance.loader }}</span>
             <span class="rl-chip">{{ instance.version }}</span>
+            <span class="rl-chip">Java {{ instance.javaVersion }}+</span>
             <span class="rl-chip">{{ instance.modCount }} 个模组</span>
             <span class="rl-chip">{{ instance.saveCount }} 个存档</span>
           </div>
@@ -359,6 +457,65 @@ function launch(): void {
               这些数字是人家从本地小抽屉里数出来的。涟漪不会悄悄替换、更新，也不会把它们送去别处。
             </div>
           </FluentCard>
+        </div>
+      </template>
+
+      <template v-else-if="tab === 'setup'">
+        <div class="setup-grid">
+          <FluentSettingsCard
+            title="Java 钥匙"
+            description="这个世界的 Java 会覆盖「习惯」里的选择。"
+            icon="code-20-regular"
+          >
+            <FluentSegmented v-model="javaMode" :items="javaModeOptions" />
+            <FluentComboBox
+              v-if="setup.javaMode === 'custom'"
+              v-model="setup.javaPath"
+              :items="javaOptions"
+              placeholder="挑一个本机 Java"
+              class="setup-control"
+            />
+            <div v-else class="setup-note">会跟着「习惯」里的 Java 走。</div>
+          </FluentSettingsCard>
+
+          <FluentSettingsCard
+            title="留给世界的内存"
+            :description="`现在是 ${Math.round(setupMemory / 1024)} GB。`"
+            icon="ram-20-regular"
+          >
+            <FluentSlider
+              v-model="setupMemory"
+              :min="1024"
+              :max="32768"
+              :step="512"
+              :show-value="false"
+            />
+          </FluentSettingsCard>
+
+          <FluentSettingsCard
+            title="JVM 参数"
+            description="只对这个世界生效；留空就跟随启动器的默认值。"
+            icon="code-20-regular"
+          >
+            <FluentTextBox v-model="setup.jvmArgs" placeholder="-XX:+UseG1GC …" />
+          </FluentSettingsCard>
+
+          <FluentSettingsCard
+            title="游戏参数"
+            description="只对这个世界生效；留空就跟随启动器的默认值。"
+            icon="play-20-regular"
+          >
+            <FluentTextBox v-model="setup.gameArgs" placeholder="--width 1280 --height 800 …" />
+          </FluentSettingsCard>
+        </div>
+
+        <div class="setup-foot">
+          <span class="setup-state">
+            {{ setupSaving ? '人家在收好……' : setupMessage || '修改会自动收好' }}
+          </span>
+          <span v-if="instance.javaVersion > (app.activeJava?.major ?? 0)" class="setup-warning">
+            这个世界建议 Java {{ instance.javaVersion }} 以上。
+          </span>
         </div>
       </template>
 
@@ -653,6 +810,40 @@ function launch(): void {
   color: var(--text-muted);
 }
 
+.setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.setup-control {
+  margin-top: 10px;
+}
+
+.setup-note {
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.setup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.setup-state {
+  color: var(--text-muted);
+}
+
+.setup-warning {
+  color: #c78322;
+}
+
 .resource-head {
   display: flex;
   align-items: center;
@@ -850,6 +1041,15 @@ function launch(): void {
 
   .content-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .setup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup-foot {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .resource-head {
