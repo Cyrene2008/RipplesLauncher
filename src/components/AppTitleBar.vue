@@ -32,18 +32,22 @@ function close() {
   <header class="app-titlebar" data-tauri-drag-region @dblclick="toggleMaximize">
     <div class="titlebar-brand">
       <span class="brand-mark" aria-hidden="true">
-        <span class="brand-ripple ripple-a" />
-        <span class="brand-ripple ripple-b" />
+        <span class="brand-ring ring-a" />
+        <span class="brand-ring ring-b" />
         <span class="brand-core" />
       </span>
       <span class="brand-name">RipplesLauncher</span>
+      <span class="brand-divider" />
       <span class="brand-sub">涟漪启动器</span>
     </div>
 
     <div class="titlebar-drag" data-tauri-drag-region />
 
     <div class="titlebar-actions" @dblclick.stop>
-      <span class="titlebar-hint">把故事留在本地</span>
+      <span class="titlebar-hint">
+        <FluentIcon icon="shield-checkmark-16-regular" :width="13" />
+        本地优先
+      </span>
       <template v-if="isDesktop">
         <button class="window-button" type="button" aria-label="最小化" @click.stop="minimize">
           <FluentIcon icon="subtract-16-regular" :width="15" />
@@ -62,12 +66,12 @@ function close() {
 <style scoped>
 .app-titlebar {
   position: relative;
-  flex: 0 0 34px;
+  flex: 0 0 40px;
   display: flex;
   align-items: center;
-  padding: 0 0 0 14px;
-  border-bottom: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  padding: 0 0 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card-solid) 68%, var(--bg-base));
   backdrop-filter: blur(24px);
   user-select: none;
   z-index: 20;
@@ -83,44 +87,51 @@ function close() {
 
 .brand-mark {
   position: relative;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
 .brand-core {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--accent);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 65%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 52%, transparent);
 }
 
-.brand-ripple {
+.brand-ring {
   position: absolute;
-  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 54%, transparent);
   border-radius: 999px;
+}
+
+.ring-a {
+  width: 14px;
+  height: 14px;
   opacity: 0.7;
 }
 
-.ripple-a {
-  width: 12px;
-  height: 12px;
-}
-
-.ripple-b {
-  width: 18px;
-  height: 18px;
-  opacity: 0.35;
+.ring-b {
+  width: 20px;
+  height: 20px;
+  opacity: 0.28;
 }
 
 .brand-name {
   font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
+  font-weight: 650;
+  letter-spacing: 0.1px;
   color: var(--text-primary);
+}
+
+.brand-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--border-strong);
+  opacity: 0.55;
 }
 
 .brand-sub {
@@ -143,15 +154,20 @@ function close() {
 }
 
 .titlebar-hint {
-  font-size: 11px;
-  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-right: 12px;
-  opacity: 0.75;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 10.5px;
 }
 
 .window-button {
   width: 46px;
-  height: 34px;
+  height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -169,5 +185,13 @@ function close() {
 .window-button.close:hover {
   background: #c42b1c;
   color: #fff;
+}
+
+@media (max-width: 720px) {
+  .brand-sub,
+  .brand-divider,
+  .titlebar-hint {
+    display: none;
+  }
 }
 </style>

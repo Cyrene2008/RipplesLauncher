@@ -16,9 +16,11 @@ const app = useAppStore()
 const settings = useSettingsStore()
 const router = useRouter()
 
+const active = computed(() => app.activeInstance)
+
 const instanceItems = computed(() =>
   app.instances.map((item) => ({
-    label: `${item.name}  ·  ${item.loader}`,
+    label: item.name,
     value: item.id,
   })),
 )
@@ -38,7 +40,7 @@ const launchLabel = computed(() => {
 
 const launchDisabled = computed(
   () =>
-    !app.activeInstance ||
+    !active.value ||
     !settings.javaPath ||
     app.launchState === 'preparing' ||
     app.launchState === 'launching',
@@ -82,75 +84,28 @@ function relativeTime(seconds: number): string {
   return `${Math.floor(diff / 86400)} 天前`
 }
 
+function openInstance(id: string): void {
+  void router.push({ name: 'instance-detail', params: { id } })
+}
+
 function launch(): void {
   void app.launchActive()
 }
 </script>
 
 <template>
-  <div class="page page-narrow home-page">
-    <section class="hero rl-card">
-      <div class="hero-ripples" aria-hidden="true">
-        <span class="ring ring-1" />
-        <span class="ring ring-2" />
-        <span class="ring ring-3" />
-        <span class="ring ring-4" />
-        <span class="hero-spark spark-1" />
-        <span class="hero-spark spark-2" />
+  <div class="page winui-home">
+    <header class="home-header">
+      <div class="home-heading">
+        <div class="home-eyebrow">RIPPLES LAUNCHER · WINUI 3</div>
+        <h1>启动</h1>
+        <p>只照顾你电脑里的世界。人家把出发前的行囊理好，剩下的路，交给你。</p>
       </div>
-
-      <div class="hero-copy">
-        <div class="hero-eyebrow">
-          <span class="eyebrow-dot" />
-          只守着你自己的世界 · 不替你带来任何游戏内容
-        </div>
-        <h1>让每一次启程，<br /><span>都留下自己的涟漪。</span></h1>
-        <p>
-          涟漪启动器只照顾你电脑里的世界。人家会替你把本地世界、模组和 Java
-          一一理好，然后……把推开那扇门的主动权，交还给你。
-        </p>
-
-        <div class="launch-row">
-          <FluentComboBox
-            v-model="selectedId"
-            :items="instanceItems"
-            placeholder="想从哪个世界出发呢？"
-            class="instance-picker"
-          />
-          <FluentButton
-            variant="primary"
-            size="lg"
-            :disabled="launchDisabled"
-            class="launch-button"
-            @click="launch"
-          >
-            <FluentIcon icon="play-20-filled" :width="18" />
-            {{ launchLabel }}
-          </FluentButton>
-        </div>
-
-        <div v-if="!app.instances.length" class="hero-hint">
-          还没有发现世界呢……去
-          <button class="text-link" type="button" @click="router.push('/instances')">世界页</button>
-          找找看，或者把一个已经安好的 <span class="rl-mono">.minecraft</span> 轻轻放进来，好吗？
-        </div>
-        <div v-else-if="!settings.javaPath" class="hero-hint">
-          还没有找到能开门的 Java 呀……去
-          <button class="text-link" type="button" @click="router.push('/settings')">习惯页</button>
-          挑一个本机的 Java，人家再陪你出发。
-        </div>
+      <div class="status-chip">
+        <span class="status-chip-dot" />
+        本地优先 · 已就绪
       </div>
-
-      <div class="hero-mark" aria-hidden="true">
-        <div class="mark-orbit orbit-a" />
-        <div class="mark-orbit orbit-b" />
-        <div class="mark-orbit orbit-c" />
-        <div class="mark-core">
-          <span class="mark-letter">RL</span>
-          <span class="mark-caption">RIPPLES</span>
-        </div>
-      </div>
-    </section>
+    </header>
 
     <FluentInfoBar
       v-if="app.lastError"
@@ -161,226 +116,422 @@ function launch(): void {
       class="home-alert"
     />
 
-    <div class="rl-grid four stats-grid">
-      <FluentCard v-for="item in stats" :key="item.label" class="stat-card" hoverable>
-        <div class="stat-icon">
-          <FluentIcon :icon="item.icon" :width="20" />
-        </div>
-        <div class="stat-copy">
-          <div class="stat-value">{{ item.value }}</div>
-          <div class="stat-label">{{ item.label }}</div>
-          <div class="stat-hint">{{ item.hint }}</div>
-        </div>
-      </FluentCard>
-    </div>
-
-    <div class="rl-grid two lower-grid">
-      <FluentCard class="panel active-panel">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">此刻的世界</div>
-            <h2>{{ app.activeInstance?.name ?? '还没有选好要去的世界' }}</h2>
+    <div class="home-layout">
+      <main class="home-main">
+        <FluentCard class="panel current-panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">当前世界</div>
+              <h2>{{ active?.name ?? '还没有选好要去的世界' }}</h2>
+            </div>
+            <span v-if="active" class="rl-chip accent">{{ active.loader }}</span>
+            <span v-else class="rl-chip">待选择</span>
           </div>
-          <FluentButton
-            variant="subtle"
-            size="sm"
-            @click="router.push('/instances')"
+
+          <FluentComboBox
+            v-model="selectedId"
+            :items="instanceItems"
+            placeholder="想从哪个世界出发呢？"
+          />
+
+          <template v-if="active">
+            <div class="fact-grid">
+              <div class="fact">
+                <span class="fact-label">版本</span>
+                <span class="fact-value">{{ active.version }}</span>
+              </div>
+              <div class="fact">
+                <span class="fact-label">加载器</span>
+                <span class="fact-value">{{ active.loader }}</span>
+              </div>
+              <div class="fact">
+                <span class="fact-label">模组</span>
+                <span class="fact-value">{{ active.modCount }}</span>
+              </div>
+              <div class="fact">
+                <span class="fact-label">上次有人来过</span>
+                <span class="fact-value">{{ relativeTime(active.lastModified) }}</span>
+              </div>
+            </div>
+
+            <div class="path-line">
+              <FluentIcon icon="folder-20-regular" :width="15" />
+              <span class="rl-mono">{{ active.gameDir }}</span>
+            </div>
+
+            <div class="launch-row">
+              <FluentButton
+                variant="primary"
+                size="lg"
+                :disabled="launchDisabled"
+                class="launch-button"
+                @click="launch"
+              >
+                <FluentIcon icon="play-20-filled" :width="18" />
+                {{ launchLabel }}
+              </FluentButton>
+              <FluentButton variant="secondary" @click="router.push('/instances')">
+                <FluentIcon icon="apps-list-20-regular" :width="16" />
+                整理世界
+              </FluentButton>
+            </div>
+          </template>
+
+          <div v-else class="empty-inline">
+            <FluentIcon icon="layer-20-regular" :width="28" />
+            <p>人家去本地目录里找找看……或者，你把一个已经安好的世界轻轻放进来，好吗？</p>
+            <FluentButton variant="secondary" @click="router.push('/instances')">去看看世界</FluentButton>
+          </div>
+
+          <div v-if="!app.instances.length" class="hint-line">
+            还没有发现世界呢……去
+            <button class="text-link" type="button" @click="router.push('/instances')">世界页</button>
+            找找看，或者把一个已经安好的 <span class="rl-mono">.minecraft</span> 轻轻放进来，好吗？
+          </div>
+          <div v-else-if="!settings.javaPath" class="hint-line">
+            还没有找到能开门的 Java 呀……去
+            <button class="text-link" type="button" @click="router.push('/settings')">习惯页</button>
+            挑一个本机的 Java，人家再陪你出发。
+          </div>
+        </FluentCard>
+
+        <div class="stats-grid">
+          <FluentCard
+            v-for="item in stats"
+            :key="item.label"
+            class="stat-card"
+            hoverable
+            :title="item.hint"
           >
-            整理世界
-            <FluentIcon icon="arrow-right-16-regular" :width="15" />
-          </FluentButton>
+            <div class="stat-icon">
+              <FluentIcon :icon="item.icon" :width="19" />
+            </div>
+            <div class="stat-copy">
+              <div class="stat-value">{{ item.value }}</div>
+              <div class="stat-label">{{ item.label }}</div>
+            </div>
+          </FluentCard>
         </div>
 
-        <template v-if="app.activeInstance">
-          <div class="instance-facts">
-            <div class="fact">
-              <span class="fact-label">版本</span>
-              <span class="fact-value">{{ app.activeInstance.version }}</span>
+        <FluentCard class="panel recent-panel">
+          <div class="panel-head compact">
+            <div>
+              <div class="panel-kicker">最近经过</div>
+              <h2>最近的世界</h2>
             </div>
-            <div class="fact">
-              <span class="fact-label">加载器</span>
-              <span class="fact-value">{{ app.activeInstance.loader }}</span>
-            </div>
-            <div class="fact">
-              <span class="fact-label">模组</span>
-              <span class="fact-value">{{ app.activeInstance.modCount }}</span>
-            </div>
-            <div class="fact">
-              <span class="fact-label">上次有人来过</span>
-              <span class="fact-value">{{ relativeTime(app.activeInstance.lastModified) }}</span>
+            <FluentButton variant="subtle" size="sm" @click="router.push('/instances')">
+              全部世界
+              <FluentIcon icon="arrow-right-16-regular" :width="14" />
+            </FluentButton>
+          </div>
+
+          <div v-if="app.instances.length" class="recent-list">
+            <button
+              v-for="instance in app.instances.slice(0, 3)"
+              :key="instance.id"
+              class="recent-item"
+              type="button"
+              @click="openInstance(instance.id)"
+            >
+              <span class="recent-icon">
+                <FluentIcon icon="layer-20-regular" :width="18" />
+              </span>
+              <span class="recent-copy">
+                <strong>{{ instance.name }}</strong>
+                <small>{{ instance.version }} · {{ instance.loader }} · {{ instance.modCount }} 个模组</small>
+              </span>
+              <span class="recent-time">{{ relativeTime(instance.lastModified) }}</span>
+              <FluentIcon icon="chevron-right-16-regular" :width="15" class="recent-chevron" />
+            </button>
+          </div>
+          <div v-else class="recent-empty">
+            这一页还是空的……等世界住进来，人家再把它们一一写上。
+          </div>
+        </FluentCard>
+      </main>
+
+      <aside class="home-side">
+        <FluentCard class="panel dock-panel">
+          <div class="dock-head">
+            <span class="dock-kicker">启动台</span>
+            <span class="rl-chip">{{ app.instances.length }} 个世界</span>
+          </div>
+
+          <div class="dock-world">
+            <div class="dock-world-name">{{ active?.name ?? '还没有选中的世界' }}</div>
+            <div class="dock-world-meta">
+              {{ active ? `${active.version} · ${active.loader}` : '先去找一个世界吧' }}
             </div>
           </div>
-          <div class="path-line">
-            <FluentIcon icon="folder-20-regular" :width="15" />
-            <span class="rl-mono">{{ app.activeInstance.gameDir }}</span>
-          </div>
-          <div class="quick-actions">
-            <button class="quick-action" type="button" @click="router.push(`/instances/${app.activeInstance.id}`)">
-              <FluentIcon icon="apps-list-20-regular" :width="17" />
-              翻开这一页
+
+          <FluentButton
+            variant="primary"
+            size="lg"
+            :disabled="launchDisabled"
+            class="dock-launch"
+            @click="launch"
+          >
+            <FluentIcon icon="play-20-filled" :width="19" />
+            {{ launchLabel }}
+          </FluentButton>
+
+          <div class="dock-actions">
+            <button class="dock-action" type="button" @click="router.push('/instances')">
+              <FluentIcon icon="apps-list-20-regular" :width="15" />
+              整理世界
             </button>
-            <button class="quick-action" type="button" @click="router.push('/logs')">
-              <FluentIcon icon="document-text-20-regular" :width="17" />
-              听听它说了什么
+            <button class="dock-action" type="button" @click="router.push('/logs')">
+              <FluentIcon icon="document-text-20-regular" :width="15" />
+              听听心跳
             </button>
-            <button class="quick-action" type="button" @click="app.refreshInstances()">
-              <FluentIcon icon="arrow-clockwise-20-regular" :width="17" />
+            <button class="dock-action" type="button" @click="app.refreshInstances()">
+              <FluentIcon icon="arrow-clockwise-20-regular" :width="15" />
               再找一遍
             </button>
           </div>
-        </template>
-        <div v-else class="panel-empty">
-          <FluentIcon icon="layer-20-regular" :width="30" />
-          <p>人家去本地目录里找找看……或者，你把一个已经安好的世界轻轻放进来，好吗？</p>
-          <FluentButton variant="secondary" @click="router.push('/instances')">去看看世界</FluentButton>
-        </div>
-      </FluentCard>
 
-      <FluentCard class="panel account-panel">
-        <div class="panel-head">
+          <div class="dock-foot">人家只碰本地文件，不会替你带来游戏内容。</div>
+        </FluentCard>
+
+        <FluentCard class="panel profile-panel">
+          <div class="panel-head compact">
+            <div>
+              <div class="panel-kicker">本地档案</div>
+              <h2>只属于你的名字</h2>
+            </div>
+            <span class="rl-chip">仅本地</span>
+          </div>
+
+          <div class="account-row">
+            <div class="account-avatar">{{ activeInitial }}</div>
+            <div class="account-copy">
+              <div class="account-name">{{ settings.offlineUsername || 'Ripple' }}</div>
+              <div class="account-note">离线启动时用这个名字呼唤你</div>
+            </div>
+          </div>
+
+          <FluentTextBox
+            v-model="settings.offlineUsername"
+            placeholder="给自己取一个名字"
+            description="这个名字只会留在这台电脑上，不会飘到任何服务器。"
+          />
+        </FluentCard>
+
+        <FluentCard class="panel boundary-panel">
+          <div class="boundary-icon">
+            <FluentIcon icon="shield-checkmark-20-regular" :width="18" />
+          </div>
           <div>
-            <div class="panel-kicker">只属于你的名字</div>
-            <h2>本地名字</h2>
+            <h3>涟漪的边界</h3>
+            <p>
+              不带来游戏本体、模组、材质、光影、数据包或整合包；只负责认路、整理和出发。
+              更新的也只有涟漪自己。
+            </p>
           </div>
-          <span class="rl-chip">只留在这里</span>
-        </div>
-
-        <div class="account-row">
-          <div class="account-avatar">{{ activeInitial }}</div>
-          <div class="account-copy">
-            <div class="account-name">{{ settings.offlineUsername || 'Ripple' }}</div>
-            <div class="account-note">只是用来在离线时呼唤你，不会飘到任何服务器上</div>
-          </div>
-        </div>
-
-        <FluentTextBox
-          v-model="settings.offlineUsername"
-          label="离线时，你想被怎样称呼？"
-          placeholder="给自己取一个名字"
-          description="正版登录会在以后以一个可选的小插件出现。现在，先让人家记住这个名字，好吗？"
-        />
-
-        <div class="account-footer">
-          <div class="account-chip">
-            <FluentIcon icon="shield-checkmark-20-regular" :width="16" />
-            留在本地
-          </div>
-          <div class="account-chip">
-            <FluentIcon icon="cloud-off-20-regular" :width="16" />
-            不替你找内容
-          </div>
-        </div>
-      </FluentCard>
+        </FluentCard>
+      </aside>
     </div>
-
-    <FluentInfoBar
-      severity="info"
-      title="涟漪的边界"
-      message="人家不会替你带来游戏本体、模组、材质、光影、数据包或整合包……这些都要你自己准备好。涟漪只负责认路、整理和出发，也只更新它自己。这样，故事才干干净净地留在你手里。"
-      :closable="false"
-      class="home-notice"
-    />
   </div>
 </template>
 
 <style scoped>
-.home-page {
-  padding-top: 22px;
+.winui-home {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-top: 18px;
 }
 
-.hero {
+.home-header {
   position: relative;
-  min-height: 300px;
-  display: flex;
-  align-items: stretch;
-  gap: 24px;
-  padding: 38px 40px;
-  overflow: hidden;
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at 82% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 34%),
-    radial-gradient(circle at 14% 100%, rgba(242, 167, 195, 0.16), transparent 36%),
-    linear-gradient(135deg, color-mix(in srgb, var(--bg-card-solid) 92%, var(--accent) 8%), color-mix(in srgb, var(--bg-card-solid) 82%, transparent));
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-strong));
-  box-shadow: var(--rl-glow);
+  text-align: center;
+  padding: 14px 160px 26px;
 }
 
-.hero-copy {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+.home-eyebrow {
+  font-size: 9.5px;
+  letter-spacing: 2px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-muted));
 }
 
-.hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  color: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
-  font-size: 11px;
-  letter-spacing: 0.4px;
-}
-
-.eyebrow-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
-}
-
-.hero h1 {
-  margin-top: 18px;
+.home-heading h1 {
+  margin-top: 8px;
   font-family: var(--font-display);
-  font-size: clamp(30px, 4vw, 46px);
-  line-height: 1.16;
-  letter-spacing: -1.2px;
-  font-weight: 650;
+  font-size: 34px;
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.8px;
   color: var(--text-primary);
 }
 
-.hero h1 span {
-  color: var(--accent);
+.home-heading p {
+  max-width: 560px;
+  margin: 8px auto 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-muted);
 }
 
-.hero p {
-  max-width: 580px;
-  margin-top: 14px;
+.status-chip {
+  position: absolute;
+  top: 18px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-card-solid) 80%, transparent);
   color: var(--text-secondary);
-  font-size: 13.5px;
-  line-height: 1.8;
+  font-size: 10.5px;
+  box-shadow: var(--shadow-2);
+}
+
+.status-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #3fbf8a;
+  box-shadow: 0 0 0 3px rgba(63, 191, 138, 0.12);
+}
+
+.home-alert {
+  margin-bottom: 14px;
+}
+
+.home-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.86fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.home-main,
+.home-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.panel {
+  padding: 20px 22px;
+  border-radius: 14px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.panel-head.compact {
+  margin-bottom: 12px;
+  align-items: center;
+}
+
+.panel-kicker {
+  font-size: 9.5px;
+  letter-spacing: 1.4px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.panel h2 {
+  margin-top: 3px;
+  font-size: 19px;
+  font-weight: 650;
+  color: var(--text-primary);
+  letter-spacing: -0.2px;
+}
+
+.fact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.fact {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-code);
+}
+
+.fact-label {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.fact-value {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-code);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  overflow: hidden;
+}
+
+.path-line span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .launch-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 24px;
-  max-width: 680px;
-}
-
-.instance-picker {
-  flex: 1;
-  min-width: 0;
+  gap: 9px;
+  margin-top: 16px;
 }
 
 .launch-button {
-  flex-shrink: 0;
-  min-width: 148px;
-  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--accent) 80%, transparent);
+  min-width: 168px;
+  height: 42px;
+  border-radius: 9px;
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
-.hero-hint {
-  margin-top: 12px;
-  font-size: 12px;
+.empty-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 26px 10px 8px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.empty-inline p {
+  max-width: 360px;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.hint-line {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.7;
   color: var(--text-muted);
 }
 
@@ -397,159 +548,29 @@ function launch(): void {
   text-decoration: underline;
 }
 
-.hero-mark {
-  position: relative;
-  flex: 0 0 230px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1;
-}
-
-.mark-orbit {
-  position: absolute;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  border-radius: 999px;
-  animation: orbit-breathe 6s ease-in-out infinite;
-}
-
-.orbit-a {
-  width: 150px;
-  height: 150px;
-  opacity: 0.9;
-}
-
-.orbit-b {
-  width: 196px;
-  height: 196px;
-  opacity: 0.45;
-  animation-delay: -1.6s;
-}
-
-.orbit-c {
-  width: 236px;
-  height: 236px;
-  opacity: 0.2;
-  animation-delay: -3.2s;
-}
-
-.mark-core {
-  width: 106px;
-  height: 106px;
-  border-radius: 32px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  background:
-    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.3), transparent 40%),
-    linear-gradient(145deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), color-mix(in srgb, var(--accent) 58%, #0d1324 42%));
-  box-shadow:
-    0 24px 60px -24px color-mix(in srgb, var(--accent) 72%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  color: #fff;
-  transform: rotate(-6deg);
-}
-
-.mark-letter {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -1px;
-}
-
-.mark-caption {
-  font-size: 8px;
-  letter-spacing: 2.6px;
-  opacity: 0.78;
-}
-
-.hero-ripples {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.ring {
-  position: absolute;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
-}
-
-.ring-1 {
-  width: 380px;
-  height: 380px;
-  right: -110px;
-  top: -140px;
-}
-
-.ring-2 {
-  width: 520px;
-  height: 520px;
-  right: -180px;
-  top: -210px;
-  opacity: 0.55;
-}
-
-.ring-3 {
-  width: 660px;
-  height: 660px;
-  right: -250px;
-  top: -280px;
-  opacity: 0.3;
-}
-
-.ring-4 {
-  width: 800px;
-  height: 800px;
-  right: -320px;
-  top: -350px;
-  opacity: 0.16;
-}
-
-.hero-spark {
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--rl-pink);
-  box-shadow: 0 0 12px var(--rl-pink);
-  opacity: 0.8;
-}
-
-.spark-1 {
-  left: 58%;
-  top: 24%;
-}
-
-.spark-2 {
-  left: 47%;
-  bottom: 18%;
-  width: 3px;
-  height: 3px;
-  background: var(--rl-cyan);
-  box-shadow: 0 0 10px var(--rl-cyan);
-}
-
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 16px;
+  gap: 10px;
 }
 
 .stat-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
+  padding: 0;
+  border-radius: 12px;
   min-width: 0;
 }
 
+.stat-card :deep(.fluent-card-content) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+}
+
 .stat-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -564,168 +585,212 @@ function launch(): void {
 
 .stat-value {
   font-family: var(--font-num);
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1.1;
   font-weight: 650;
   color: var(--text-primary);
 }
 
 .stat-label {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.stat-hint {
   margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lower-grid {
-  margin-top: 16px;
-}
-
-.panel {
-  padding: 20px;
-}
-
-.panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.panel-kicker {
-  font-size: 9.5px;
-  letter-spacing: 1.6px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.panel h2 {
-  margin-top: 3px;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.instance-facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.fact {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-code) 60%, transparent);
-  border: 1px solid var(--border-subtle);
-}
-
-.fact-label {
-  display: block;
-  font-size: 10.5px;
-  color: var(--text-muted);
-}
-
-.fact-value {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.path-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 9px 11px;
-  border-radius: 8px;
-  background: var(--bg-code);
-  color: var(--text-muted);
   font-size: 11px;
-  overflow: hidden;
-}
-
-.path-line span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.quick-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-
-.quick-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle);
-  background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.quick-action:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
+.recent-panel {
+  padding-bottom: 14px;
 }
 
-.panel-empty {
+.recent-list {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.recent-item {
+  display: flex;
   align-items: center;
   gap: 10px;
-  padding: 26px 10px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.recent-item:hover {
+  background: var(--bg-hover);
+}
+
+.recent-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.recent-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.recent-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-copy small {
+  margin-top: 1px;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-time {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.recent-chevron {
+  color: var(--text-muted);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.recent-empty {
+  padding: 18px 8px;
+  font-size: 11px;
   color: var(--text-muted);
   text-align: center;
 }
 
-.panel-empty p {
-  max-width: 320px;
-  font-size: 12px;
-  line-height: 1.7;
+.dock-panel {
+  padding: 20px;
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dock-kicker {
+  font-size: 9.5px;
+  letter-spacing: 1.6px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.dock-world {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-code);
+}
+
+.dock-world-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-world-meta {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.dock-launch {
+  width: 100%;
+  height: 46px;
+  margin-top: 12px;
+  border-radius: 9px;
+  justify-content: center;
+  font-size: 13px;
+  box-shadow: 0 12px 26px -14px color-mix(in srgb, var(--accent) 76%, transparent);
+}
+
+.dock-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.dock-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-card-solid) 76%, transparent);
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dock-action:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--accent);
+}
+
+.dock-foot {
+  margin-top: 12px;
+  font-size: 10px;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.profile-panel {
+  padding: 20px;
 }
 
 .account-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 11px;
+  margin-bottom: 14px;
 }
 
 .account-avatar {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--rl-pink) 70%, var(--accent)));
-  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--accent) 80%, transparent);
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 48%, #ffd4e8));
+  box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--accent) 72%, transparent);
 }
 
 .account-copy {
@@ -733,48 +798,69 @@ function launch(): void {
 }
 
 .account-name {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .account-note {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
-.account-footer {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  flex-wrap: wrap;
+.boundary-panel {
+  padding: 0;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-card-solid));
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--border-subtle));
 }
 
-.account-chip {
+.boundary-panel :deep(.fluent-card-content) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px;
+}
+
+.boundary-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border-radius: 7px;
-  background: var(--bg-code);
-  color: var(--text-muted);
+  justify-content: center;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.boundary-panel h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.boundary-panel p {
+  margin-top: 4px;
   font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
 }
 
-.home-alert,
-.home-notice {
-  margin-top: 14px;
-}
+@media (max-width: 1100px) {
+  .home-header {
+    padding-left: 0;
+    padding-right: 0;
+  }
 
-@keyframes orbit-breathe {
-  0%, 100% { transform: scale(1); opacity: 0.55; }
-  50% { transform: scale(1.04); opacity: 0.9; }
-}
+  .status-chip {
+    position: static;
+    display: inline-flex;
+    margin-top: 14px;
+  }
 
-@media (max-width: 1180px) {
-  .hero-mark {
-    flex-basis: 180px;
+  .home-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .stats-grid {
@@ -782,13 +868,18 @@ function launch(): void {
   }
 }
 
-@media (max-width: 900px) {
-  .hero {
-    padding: 28px 22px;
+@media (max-width: 820px) {
+  .winui-home {
+    padding-left: 20px;
+    padding-right: 20px;
   }
 
-  .hero-mark {
-    display: none;
+  .fact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .launch-row {
@@ -796,8 +887,12 @@ function launch(): void {
     align-items: stretch;
   }
 
-  .instance-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .launch-button {
+    width: 100%;
+  }
+
+  .dock-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

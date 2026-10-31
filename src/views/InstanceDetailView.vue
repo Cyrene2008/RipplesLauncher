@@ -312,9 +312,9 @@ function launch(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), color-mix(in srgb, var(--accent) 55%, #0d1324 45%));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 86%, #fff 14%), color-mix(in srgb, var(--accent) 46%, #ffd4e8 54%));
   color: #fff;
-  box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--accent) 80%, transparent);
+  box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--accent) 70%, transparent);
   flex-shrink: 0;
 }
 
@@ -454,12 +454,16 @@ function launch(): void {
 }
 
 .resource-loading {
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.resource-loading :deep(.fluent-card-content) {
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 22px;
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .resource-list {
@@ -469,6 +473,10 @@ function launch(): void {
 }
 
 .resource-item {
+  padding: 0;
+}
+
+.resource-item :deep(.fluent-card-content) {
   display: flex;
   align-items: center;
   gap: 12px;

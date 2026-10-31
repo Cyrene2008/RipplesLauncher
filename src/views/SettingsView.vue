@@ -60,7 +60,7 @@ const channelOptions = [
   { label: '走进未完成的路', value: 'dev' },
 ]
 
-const accentOptions = ['#4f8cff', '#7c5cff', '#e46f9a', '#35b58b', '#e8a33d', '#5aa9e6']
+const accentOptions = ['#e85d9e', '#d95f8f', '#c77dff', '#7c9cff', '#4fbfa8', '#e8a33d']
 
 const javaOptions = computed(() => [
   {
@@ -219,7 +219,7 @@ function findJava(): void {
           :min="1024"
           :max="32768"
           :step="512"
-          show-value
+          :show-value="false"
           class="grow"
         />
         <span class="memory-value">{{ memoryLabel }}</span>

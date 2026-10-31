@@ -22,11 +22,11 @@ export interface SettingsState {
   offlineUsername: string
 }
 
-const STORAGE_KEY = 'ripples.settings.v1'
+const STORAGE_KEY = 'ripples.settings.v2'
 
 export const defaultSettings: SettingsState = {
-  theme: 'system',
-  accentColor: '#4f8cff',
+  theme: 'light',
+  accentColor: '#e85d9e',
   material: 'mica',
   language: 'zh-CN',
   gameDirectory: '',

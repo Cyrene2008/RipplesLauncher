@@ -31,7 +31,7 @@ export const mockJavaList: JavaInfo[] = [
 export const mockInstances: InstanceSummary[] = [
   {
     id: '1.21.4-fabric',
-    name: '1.21.4 · Fabric',
+    name: '1.21.4-fabric',
     version: '1.21.4',
     loader: 'Fabric',
     gameDir: 'C:\\Users\\Admin\\AppData\\Roaming\\.minecraft',
@@ -45,7 +45,7 @@ export const mockInstances: InstanceSummary[] = [
   },
   {
     id: '1.20.1-forge',
-    name: '1.20.1 · Forge',
+    name: '1.20.1-forge',
     version: '1.20.1',
     loader: 'Forge',
     gameDir: 'C:\\Users\\Admin\\AppData\\Roaming\\.minecraft',

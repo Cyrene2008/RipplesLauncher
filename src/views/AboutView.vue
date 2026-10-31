@@ -177,9 +177,9 @@ function open(url: string): void {
   overflow: hidden;
   border-radius: 22px;
   background:
-    radial-gradient(circle at 82% 20%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 36%),
-    radial-gradient(circle at 8% 100%, rgba(242, 167, 195, 0.14), transparent 34%),
-    color-mix(in srgb, var(--bg-card) 90%, transparent);
+    radial-gradient(circle at 82% 20%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 36%),
+    radial-gradient(circle at 8% 100%, rgba(232, 93, 158, 0.07), transparent 34%),
+    color-mix(in srgb, var(--bg-card-solid) 88%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border-strong));
 }
 
@@ -227,8 +227,8 @@ function open(url: string): void {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.5px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), color-mix(in srgb, var(--accent) 55%, #0d1324 45%));
-  box-shadow: 0 20px 44px -20px color-mix(in srgb, var(--accent) 80%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 86%, #fff 14%), color-mix(in srgb, var(--accent) 46%, #ffd4e8 54%));
+  box-shadow: 0 20px 44px -20px color-mix(in srgb, var(--accent) 70%, transparent);
   transform: rotate(-5deg);
 }
 
@@ -280,6 +280,10 @@ function open(url: string): void {
 }
 
 .principle-card {
+  padding: 0;
+}
+
+.principle-card :deep(.fluent-card-content) {
   display: flex;
   align-items: flex-start;
   gap: 12px;

@@ -35,7 +35,7 @@ const statusLabel = computed(() => {
       <FluentNavigationView
         :menu-items="menuItems"
         pane-title="涟漪启动器"
-        :show-toggle-button="true"
+        :show-toggle-button="false"
         :compact-mode="false"
       >
         <RouterView v-slot="{ Component }">
@@ -76,8 +76,8 @@ const statusLabel = computed(() => {
   min-height: 0;
   overflow: hidden;
   background:
-    radial-gradient(circle at 12% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 42%),
-    radial-gradient(circle at 100% 0%, rgba(242, 167, 195, 0.16), transparent 36%),
+    radial-gradient(circle at 18% -12%, rgba(232, 93, 158, 0.08), transparent 42%),
+    radial-gradient(circle at 100% 0%, rgba(199, 125, 255, 0.05), transparent 34%),
     var(--bg-base);
 }
 
@@ -93,15 +93,72 @@ const statusLabel = computed(() => {
 }
 
 .app-body :deep(.navigation-view-pane) {
-  flex-basis: 248px;
-  width: 248px;
-  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
-  backdrop-filter: blur(24px);
+  flex-basis: 236px;
+  width: 236px;
+  background: color-mix(in srgb, var(--bg-card-solid) 62%, var(--bg-base));
+  border-right: 1px solid var(--border-subtle);
+}
+
+.app-body :deep(.pane-header) {
+  display: none;
+}
+
+.app-body :deep(.pane-menu) {
+  padding: 16px 0 8px;
+}
+
+.app-body :deep(.menu-item) {
+  height: 40px;
+  margin: 2px 8px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.app-body :deep(.menu-item:hover) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.app-body :deep(.menu-item.is-selected) {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
+}
+
+.app-body :deep(.menu-item.is-selected::before) {
+  left: -8px;
+  top: 10px;
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.app-body :deep(.menu-item-label) {
+  font-weight: 500;
+}
+
+.app-body :deep(.menu-header) {
+  padding: 14px 22px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  text-transform: none;
+}
+
+.app-body :deep(.menu-separator) {
+  height: 1px;
+  margin: 8px 16px;
+  background: var(--border-subtle);
 }
 
 .app-body :deep(.navigation-view-content) {
   min-width: 0;
   overflow: auto;
+  background: transparent;
 }
 
 .app-statusbar {
@@ -109,11 +166,11 @@ const statusLabel = computed(() => {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 0 14px;
-  border-top: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
+  padding: 0 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card-solid) 62%, transparent);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   backdrop-filter: blur(20px);
 }
 
@@ -129,7 +186,7 @@ const statusLabel = computed(() => {
 
 .statusbar-item.muted {
   color: var(--text-muted);
-  opacity: 0.8;
+  opacity: 0.78;
 }
 
 .statusbar-spacer {
@@ -138,18 +195,18 @@ const statusLabel = computed(() => {
 
 .statusbar-dot,
 .status-orb {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
   flex-shrink: 0;
 }
 
 .statusbar-dot.live,
 .status-orb.active {
-  background: #59c98a;
-  box-shadow: 0 0 0 3px rgba(89, 201, 138, 0.18);
+  background: #3fbf8a;
+  box-shadow: 0 0 0 3px rgba(63, 191, 138, 0.14);
   animation: pulse 1.8s ease-in-out infinite;
 }
 
@@ -157,8 +214,8 @@ const statusLabel = computed(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border-strong);
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .pane-status-copy {
@@ -169,7 +226,7 @@ const statusLabel = computed(() => {
 }
 
 .pane-status-title {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -177,17 +234,40 @@ const statusLabel = computed(() => {
 }
 
 .pane-status-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
 .pane-status-icon {
   color: var(--accent);
-  opacity: 0.8;
+  opacity: 0.72;
 }
 
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(0.82); opacity: 0.65; }
+}
+
+@media (max-width: 900px) {
+  .app-body :deep(.navigation-view-pane) {
+    flex-basis: 68px;
+    width: 68px;
+  }
+
+  .app-body :deep(.menu-item-label),
+  .app-body :deep(.menu-header),
+  .app-body :deep(.menu-item-badge) {
+    display: none;
+  }
+
+  .app-body :deep(.menu-item) {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .app-body :deep(.pane-status-copy),
+  .app-body :deep(.pane-status-icon) {
+    display: none;
+  }
 }
 </style>

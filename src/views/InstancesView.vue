@@ -107,10 +107,13 @@ function scan(): void {
       <FluentTextBox
         v-model="search"
         placeholder="想找哪个世界呢？"
-        prefix="search-20-regular"
         clearable
         class="search-box"
-      />
+      >
+        <template #prefix>
+          <FluentIcon icon="search-20-regular" :width="15" />
+        </template>
+      </FluentTextBox>
       <span class="result-count">{{ filtered.length }} 个世界</span>
     </div>
 
@@ -188,6 +191,10 @@ function scan(): void {
 }
 
 .scan-card {
+  padding: 0;
+}
+
+.scan-card :deep(.fluent-card-content) {
   display: flex;
   align-items: flex-end;
   gap: 18px;
@@ -252,13 +259,18 @@ function scan(): void {
 
 .instance-card {
   position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  padding: 0;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.instance-card :deep(.fluent-card-content) {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
   padding: 16px 18px 16px 22px;
-  cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .instance-card:hover {
@@ -397,7 +409,7 @@ function scan(): void {
 }
 
 @media (max-width: 980px) {
-  .scan-card {
+  .scan-card :deep(.fluent-card-content) {
     flex-direction: column;
     align-items: stretch;
   }
@@ -418,6 +430,20 @@ function scan(): void {
   .toolbar {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 720px) {
+  .instance-card :deep(.fluent-card-content) {
+    flex-wrap: wrap;
+  }
+
+  .instance-meta {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 62px;
   }
 }
 </style>

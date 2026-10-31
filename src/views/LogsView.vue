@@ -10,6 +10,7 @@ import {
   FluentToggleSwitch,
 } from 'vue-fluent-widgets'
 import { bridge } from '@/lib/bridge'
+import { analyzeLog } from '@/lib/log-analysis'
 import { useAppStore } from '@/stores/app'
 import type { LogTail } from '@/types'
 
@@ -25,7 +26,7 @@ let timer: number | undefined
 
 const instanceItems = computed(() =>
   app.instances.map((item) => ({
-    label: `${item.name}  ·  ${item.loader}`,
+    label: item.name,
     value: item.id,
   })),
 )
@@ -35,6 +36,7 @@ const selectedInstance = computed(
 )
 
 const logLineCount = computed(() => log.value?.lines.length ?? 0)
+const findings = computed(() => (log.value ? analyzeLog(log.value.lines) : []))
 
 async function load(): Promise<void> {
   if (!selectedInstance.value) {
@@ -167,8 +169,7 @@ async function copyLog(): Promise<void> {
     </FluentCard>
 
     <FluentCard v-if="selectedInstance && log" class="log-card">
-      <div class="log-head">
-        <div class="log-path">
+      <div class="log-head">        <div class="log-path">
           <FluentIcon icon="document-text-20-regular" :width="16" />
           <span class="rl-mono">{{ log.path }}</span>
         </div>
@@ -199,6 +200,36 @@ async function copyLog(): Promise<void> {
       />
     </FluentCard>
 
+    <FluentCard v-if="findings.length" class="finding-card">
+      <div class="finding-head">
+        <div class="finding-title">
+          <FluentIcon icon="chat-help-20-regular" :width="17" />
+          人家听到的
+        </div>
+        <span class="rl-chip">{{ findings.length }} 条线索</span>
+      </div>
+      <div class="finding-list">
+        <div
+          v-for="finding in findings"
+          :key="finding.id"
+          class="finding-item"
+          :class="finding.severity"
+        >
+          <div class="finding-icon">
+            <FluentIcon
+              :icon="finding.severity === 'error' ? 'dismiss-circle-20-regular' : 'warning-20-regular'"
+              :width="16"
+            />
+          </div>
+          <div class="finding-copy">
+            <div class="finding-title-text">{{ finding.title }}</div>
+            <div class="finding-detail">{{ finding.detail }}</div>
+            <div class="finding-suggestion">{{ finding.suggestion }}</div>
+          </div>
+        </div>
+      </div>
+    </FluentCard>
+
     <div class="log-footnote">
       <FluentIcon icon="info-20-regular" :width="15" />
       这里只读本地 logs 文件夹里的 latest.log。涟漪不会把你的心跳送去别处。
@@ -212,6 +243,10 @@ async function copyLog(): Promise<void> {
 }
 
 .log-controls {
+  padding: 0;
+}
+
+.log-controls :deep(.fluent-card-content) {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -279,6 +314,11 @@ async function copyLog(): Promise<void> {
   flex-shrink: 0;
 }
 
+.log-viewer,
+.log-viewer code {
+  color: var(--text-primary);
+}
+
 .log-viewer {
   margin: 0;
   padding: 16px 18px;
@@ -312,6 +352,98 @@ async function copyLog(): Promise<void> {
   padding: 18px;
 }
 
+.finding-card {
+  margin-top: 14px;
+  padding: 18px;
+}
+
+.finding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.finding-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.finding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.finding-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.finding-item.error {
+  border-color: rgba(196, 43, 28, 0.16);
+  background: rgba(196, 43, 28, 0.035);
+}
+
+.finding-item.warning {
+  border-color: rgba(199, 131, 34, 0.18);
+  background: rgba(199, 131, 34, 0.045);
+}
+
+.finding-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg-card-solid) 78%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.finding-item.error .finding-icon {
+  color: #c42b1c;
+}
+
+.finding-item.warning .finding-icon {
+  color: #c78322;
+}
+
+.finding-copy {
+  min-width: 0;
+}
+
+.finding-title-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.finding-detail {
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.finding-suggestion {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
 .log-footnote {
   display: flex;
   align-items: flex-start;
@@ -323,7 +455,7 @@ async function copyLog(): Promise<void> {
 }
 
 @media (max-width: 900px) {
-  .log-controls,
+  .log-controls :deep(.fluent-card-content),
   .control-main {
     flex-direction: column;
     align-items: stretch;
