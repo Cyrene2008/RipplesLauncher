@@ -4,12 +4,14 @@ import { RouterView } from 'vue-router'
 import { FluentIcon, FluentInfoBar, FluentTheme } from 'vue-fluent-widgets'
 import { useAppStore } from '@/stores/app'
 import { useAccountStore } from '@/stores/account'
+import { useDownloadStore } from '@/stores/download'
 import { useSettingsStore } from '@/stores/settings'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useFileDrop } from '@/composables/useFileDrop'
 
 const app = useAppStore()
 const account = useAccountStore()
+const download = useDownloadStore()
 const settings = useSettingsStore()
 const theme = computed(() => settings.theme)
 const accent = computed(() => settings.accentColor)
@@ -19,6 +21,7 @@ const { dragging } = useFileDrop()
 
 onMounted(async () => {
   await settings.hydrate()
+  void download.initialize()
   if (settings.accountMode === 'microsoft') {
     void account.restore()
   }

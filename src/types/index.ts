@@ -145,3 +145,45 @@ export interface LoginPoll {
   account: AccountProfile | null
   message: string
 }
+
+export interface VersionSummary {
+  id: string
+  kind: 'release' | 'snapshot' | 'old_beta' | 'old_alpha' | string
+  url: string
+  time: string
+  releaseTime: string
+}
+
+export interface VersionCatalog {
+  latestRelease: string
+  latestSnapshot: string
+  versions: VersionSummary[]
+}
+
+export interface DownloadTaskInfo {
+  taskId: string
+  versionId: string
+}
+
+export interface DownloadProgress {
+  taskId: string
+  versionId: string
+  label: string
+  doneBytes: number
+  totalBytes: number
+  doneFiles: number
+  totalFiles: number
+  status: string
+}
+
+export interface DownloadDone {
+  taskId: string
+  versionId: string
+  status: string
+}
+
+export interface DownloadError {
+  taskId: string
+  versionId: string
+  message: string
+}

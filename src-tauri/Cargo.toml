@@ -24,9 +24,11 @@ zip = "2"
 md-5 = "0.10"
 trash = "5"
 toml = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 uuid = { version = "1", features = ["v4"] }
 keyring = "3"
+sha1 = "0.10"
+futures = "0.3"
 
 [profile.release]
 codegen-units = 1

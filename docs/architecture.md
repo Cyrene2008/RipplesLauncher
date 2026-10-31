@@ -213,6 +213,15 @@ cancelLaunch(pid)
 - 启动时自动用刷新令牌恢复会话；启动器启动前若会话过期，会先恢复再拉起游戏。
 - `launch_instance` 在微软模式下填入 `--uuid`、`--accessToken`、`--userType msa`、`--xuid`；authlib 模式追加 `-javaagent:<jar>=<server>`。
 
+### 3.9 下载
+
+- `download.rs`：官方版本清单 → 版本 JSON → client.jar、libraries、asset index、assets；全部走 Mojang 官方 HTTPS 源。
+- 文件先写 `.part`，SHA-1 与大小校验通过后再 rename；已存在且校验通过的文件直接复用。
+- 并发：6 个文件同时下载；单文件 Range 分片待补。
+- 事件：`download-progress`、`download-done`、`download-error`；任务可在下载页看到，也可取消。
+- 来源白名单：`launchermeta.mojang.com`、`piston-meta.mojang.com`、`piston-data.mojang.com`、`resources.download.minecraft.net`、`libraries.minecraft.net`；不使用 BMCLAPI 或其他镜像。
+- Mod / 资源包 / 光影 / 数据包：下一步接 Modrinth 与 CurseForge；CurseForge 使用用户提供的 API key，不内置。
+
 ---
 
 ## 4. 安全与信任边界

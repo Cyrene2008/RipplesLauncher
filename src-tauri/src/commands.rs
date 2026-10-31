@@ -1,5 +1,6 @@
 use crate::auth;
 use crate::config::{self, AppSettings, InstanceSettings};
+use crate::download;
 use crate::instance;
 use crate::java;
 use crate::launch;
@@ -371,6 +372,42 @@ pub async fn restore_microsoft_login(
     registry: State<'_, auth::AuthRegistry>,
 ) -> Result<auth::AccountState, String> {
     auth::restore_session(registry.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fetch_vanilla_catalog() -> Result<download::VersionCatalog, String> {
+    download::fetch_catalog().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn start_vanilla_install(
+    app: AppHandle,
+    registry: State<'_, download::DownloadRegistry>,
+    game_dir: String,
+    version_id: String,
+) -> Result<download::DownloadTaskInfo, String> {
+    let task_id = download::new_task_id();
+    let info = download::DownloadTaskInfo {
+        task_id: task_id.clone(),
+        version_id: version_id.clone(),
+    };
+    let registry = registry.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) =
+            download::install_vanilla(app, registry, task_id, game_dir, version_id).await
+        {
+            eprintln!("vanilla install failed: {error}");
+        }
+    });
+    Ok(info)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn cancel_download(
+    registry: State<'_, download::DownloadRegistry>,
+    task_id: String,
+) -> Result<(), String> {
+    registry.cancel(&task_id)
 }
 
 #[tauri::command(rename_all = "camelCase")]

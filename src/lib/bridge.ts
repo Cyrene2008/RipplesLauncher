@@ -4,6 +4,7 @@ import type {
   AppInfo,
   CrashReport,
   DeviceCode,
+  DownloadTaskInfo,
   ExportResult,
   ImportResult,
   InstanceSettings,
@@ -14,6 +15,7 @@ import type {
   LoginPoll,
   ModIssue,
   ResourceEntry,
+  VersionCatalog,
 } from '@/types'
 import type { SettingsState } from '@/stores/settings'
 import { mockAppInfo, mockInstances, mockJavaList, mockResources } from './mock'
@@ -88,6 +90,54 @@ export const bridge = {
       { gameDir, sourcePath },
       () => `（浏览器预览没有真的复制）${sourcePath}`,
     )
+  },
+
+  fetchVanillaCatalog(): Promise<VersionCatalog> {
+    return call('fetch_vanilla_catalog', undefined, async () => {
+      await wait(300)
+      return {
+        latestRelease: '1.21.4',
+        latestSnapshot: '25w02a',
+        versions: [
+          {
+            id: '1.21.4',
+            kind: 'release',
+            url: '',
+            time: '2024-12-03T10:12:57+00:00',
+            releaseTime: '2024-12-03T10:12:57+00:00',
+          },
+          {
+            id: '1.21.3',
+            kind: 'release',
+            url: '',
+            time: '2024-10-23T10:12:57+00:00',
+            releaseTime: '2024-10-23T10:12:57+00:00',
+          },
+          {
+            id: '25w02a',
+            kind: 'snapshot',
+            url: '',
+            time: '2025-01-08T10:12:57+00:00',
+            releaseTime: '2025-01-08T10:12:57+00:00',
+          },
+        ],
+      }
+    })
+  },
+
+  startVanillaInstall(gameDir: string, versionId: string): Promise<DownloadTaskInfo> {
+    return call(
+      'start_vanilla_install',
+      { gameDir, versionId },
+      async () => {
+        await wait(200)
+        return { taskId: `preview-${versionId}`, versionId }
+      },
+    )
+  },
+
+  cancelDownload(taskId: string): Promise<void> {
+    return call('cancel_download', { taskId }, () => undefined)
   },
 
   beginMicrosoftLogin(): Promise<DeviceCode> {

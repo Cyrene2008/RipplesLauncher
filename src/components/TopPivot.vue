@@ -3,12 +3,14 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FluentIcon } from 'vue-fluent-widgets'
 import { useAccountStore } from '@/stores/account'
+import { useDownloadStore } from '@/stores/download'
 import { useTasksStore } from '@/stores/tasks'
 
 const route = useRoute()
 const router = useRouter()
 const tasks = useTasksStore()
 const account = useAccountStore()
+const downloads = useDownloadStore()
 
 const items = [
   { id: 'launch', label: '启动', icon: 'play-20-regular', to: '/' },
@@ -52,6 +54,12 @@ function go(path: string): void {
       >
         <FluentIcon :icon="item.icon" :width="16" />
         <span>{{ item.label }}</span>
+        <span
+          v-if="item.id === 'download' && downloads.activeTasks.length"
+          class="pivot-badge"
+        >
+          {{ downloads.activeTasks.length }}
+        </span>
       </button>
     </div>
 
@@ -129,6 +137,20 @@ function go(path: string): void {
 .pivot-link.active {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.pivot-badge {
+  min-width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .pivot-link.active::after {

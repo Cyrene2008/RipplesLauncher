@@ -1,6 +1,7 @@
 mod auth;
 mod commands;
 mod config;
+mod download;
 mod instance;
 mod java;
 mod launch;
@@ -11,6 +12,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::LaunchRegistry::default())
         .manage(auth::AuthRegistry::default())
+        .manage(download::DownloadRegistry::default())
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
@@ -37,6 +39,9 @@ pub fn run() {
             commands::begin_microsoft_login,
             commands::poll_microsoft_login,
             commands::restore_microsoft_login,
+            commands::fetch_vanilla_catalog,
+            commands::start_vanilla_install,
+            commands::cancel_download,
             commands::account_state,
             commands::logout_account,
         ])
