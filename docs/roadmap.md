@@ -114,11 +114,13 @@
 
 ### 2.3 整合包本地导入/导出
 
-- [ ] 识别 Modrinth / CurseForge / MultiMC / HMCL / 纯压缩包。
-- [ ] 只应用包内 `overrides` 与本地已有文件；缺文件列出清单，不下载。
-- [ ] 路径安全：`enclosed_name`、拒绝绝对路径/`..`/符号链接、大小/数量/压缩比配额。
-- [ ] 导出 zip/mrpack：规则式包含/排除；不做远程 hash 查询；可选包含实例内 Java。
-- [ ] 导入失败清理临时目录；半安装标记。
+- [x] 识别 Modrinth / CurseForge / 纯压缩包；MMC/HMCL 基础识别。
+- [x] 只应用包内 `overrides` 与本地文件；缺文件写入 `ripples-import-report.txt`，不下载。
+- [x] 路径安全：`enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录。
+- [x] 导出 zip：版本 JSON/JAR、mods、config、资源包、光影、数据包、options、servers。
+- [ ] 导出 mrpack、完整选项树、存档/截图可选。
+- [ ] MMC/HMCL 组件与启动参数完整映射。
+- [ ] 导入后自动生成缺失的版本 JSON（仅本地，不下载）。
 
 验收：恶意压缩包不能写出目标目录；缺文件清单可复制；导出包可被常见启动器识别。
 

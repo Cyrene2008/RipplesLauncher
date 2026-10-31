@@ -7,6 +7,7 @@ mod model;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(commands::LaunchRegistry::default())
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
@@ -21,6 +22,8 @@ pub fn run() {
             commands::delete_resources,
             commands::delete_instance,
             commands::analyze_mods,
+            commands::export_instance,
+            commands::import_modpack,
             commands::read_log_tail,
             commands::read_latest_crash_report,
             commands::reveal_path,

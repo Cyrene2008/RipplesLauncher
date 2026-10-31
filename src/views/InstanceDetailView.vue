@@ -17,7 +17,7 @@ import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import { useTasksStore } from '@/stores/tasks'
-import type { InstanceSettings, ModIssue, ResourceEntry } from '@/types'
+import type { ExportResult, InstanceSettings, ModIssue, ResourceEntry } from '@/types'
 
 const app = useAppStore()
 const settings = useSettingsStore()
@@ -53,6 +53,10 @@ const setupReady = ref(false)
 const setupSaving = ref(false)
 const setupMessage = ref('')
 let setupTimer: number | undefined
+
+const exporting = ref(false)
+const exportResult = ref<ExportResult | null>(null)
+const exportError = ref('')
 
 const selectableResources = computed(() =>
   resources.value.filter((item) => item.kind !== 'save'),
@@ -140,6 +144,34 @@ async function persistSetup(): Promise<void> {
     setupMessage.value = '预览里只记在页面上……'
   } finally {
     setupSaving.value = false
+  }
+}
+
+async function exportInstance(): Promise<void> {
+  if (!instance.value || exporting.value) return
+  const target = instance.value
+  const task = tasks.create(
+    '把这个世界的行囊收成整合包',
+    '只打包本地文件，不会下载任何东西',
+    ['整理文件', '写入压缩包', '收尾'],
+  )
+  tasks.setStep(task.id, 0, 'running')
+  exporting.value = true
+  exportError.value = ''
+  exportResult.value = null
+  try {
+    const result = await bridge.exportInstance(target.gameDir, target.id)
+    exportResult.value = result
+    tasks.setStep(task.id, 0, 'done')
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    exportError.value = message
+    tasks.fail(task.id, message)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -472,6 +504,25 @@ function launch(): void {
             <div class="overview-note">
               这些数字是人家从本地小抽屉里数出来的。涟漪不会悄悄替换、更新，也不会把它们送去别处。
             </div>
+            <div class="overview-actions">
+              <FluentButton variant="secondary" :disabled="exporting" @click="exportInstance">
+                <FluentIcon icon="arrow-download-20-regular" :width="15" />
+                {{ exporting ? '正在收好……' : '导出本地整合包' }}
+              </FluentButton>
+              <FluentButton
+                v-if="exportResult && !exportResult.path.startsWith('（')"
+                variant="subtle"
+                size="sm"
+                @click="bridge.revealPath(exportResult.path)"
+              >
+                <FluentIcon icon="folder-20-regular" :width="14" />
+                去看看
+              </FluentButton>
+            </div>
+            <div v-if="exportResult" class="export-note">
+              已经收在 <span class="rl-mono">{{ exportResult.path }}</span>（{{ exportResult.files }} 个文件）
+            </div>
+            <div v-if="exportError" class="export-error">{{ exportError }}</div>
           </FluentCard>
         </div>
       </template>
@@ -854,6 +905,33 @@ function launch(): void {
   font-size: 11px;
   line-height: 1.7;
   color: var(--text-muted);
+}
+
+.overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.export-note {
+  margin-top: 10px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.export-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(196, 43, 28, 0.14);
+  border-radius: 8px;
+  background: rgba(196, 43, 28, 0.04);
+  color: #a52a1c;
+  font-size: 10.5px;
+  line-height: 1.6;
 }
 
 .setup-grid {

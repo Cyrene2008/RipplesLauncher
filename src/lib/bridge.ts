@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import type {
   AppInfo,
   CrashReport,
+  ExportResult,
+  ImportResult,
   InstanceSettings,
   InstanceSummary,
   JavaInfo,
@@ -75,6 +77,42 @@ export const bridge = {
 
   analyzeMods(gameDir: string): Promise<ModIssue[]> {
     return call('analyze_mods', { gameDir }, () => [])
+  },
+
+  exportInstance(gameDir: string, instanceId: string): Promise<ExportResult> {
+    return call(
+      'export_instance',
+      { gameDir, instanceId },
+      async () => {
+        await wait(400)
+        return {
+          path: '（浏览器预览不会真的写出文件）',
+          files: 0,
+          bytes: 0,
+        }
+      },
+    )
+  },
+
+  importModpack(
+    gameDir: string,
+    archivePath: string,
+    name?: string,
+  ): Promise<ImportResult> {
+    return call(
+      'import_modpack',
+      { gameDir, archivePath, name },
+      async () => {
+        await wait(500)
+        return {
+          name: name || 'preview-pack',
+          targetDir: '（浏览器预览不会真的解开）',
+          files: 0,
+          missing: [],
+          reportPath: '',
+        }
+      },
+    )
   },
 
   setResourceEnabled(gameDir: string, path: string, enabled: boolean): Promise<ResourceEntry> {

@@ -1,11 +1,14 @@
-use crate::model::{CrashReport, InstanceSummary, LogTail, ModIssue, ResourceEntry};
+use crate::model::{
+    CrashReport, ExportResult, ImportResult, InstanceSummary, LogTail, ModIssue, ResourceEntry,
+};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
-use zip::ZipArchive;
+use std::time::{SystemTime, UNIX_EPOCH};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub fn scan_instances(root: Option<&str>) -> Result<Vec<InstanceSummary>, String> {
     let game_dirs = discover_game_dirs(root);
@@ -1109,6 +1112,476 @@ fn newest_log(logs_dir: &Path) -> Option<PathBuf> {
         })
 }
 
+#[derive(Default)]
+struct ExportStats {
+    files: usize,
+    bytes: u64,
+}
+
+const MAX_EXPORT_FILES: usize = 50_000;
+const MAX_EXPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+pub fn export_instance(game_dir: &str, instance_id: &str) -> Result<ExportResult, String> {
+    if instance_id.is_empty()
+        || instance_id.contains("..")
+        || instance_id.contains('/')
+        || instance_id.contains('\\')
+    {
+        return Err("这个名字里藏着不该有的小路……人家不敢打包。".to_string());
+    }
+
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err("这个世界好像不在原来的地方了……人家找不到它的文件夹。".to_string());
+    }
+    let version_dir = game_dir.join("versions").join(instance_id);
+    if !version_dir.is_dir() {
+        return Err("人家没有找到这个世界的版本小房间。".to_string());
+    }
+    let version_json = find_version_json(&version_dir)
+        .ok_or_else(|| "这个世界的版本 JSON 不在……人家不知道该把哪一页放进去。".to_string())?;
+
+    let export_root = dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("RipplesLauncher")
+        .join("exports");
+    fs::create_dir_all(&export_root).map_err(|error| error.to_string())?;
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let safe_name = sanitize_file_name(instance_id);
+    let output_path = export_root.join(format!("{safe_name}-{timestamp}.zip"));
+    let file = File::create(&output_path).map_err(|error| error.to_string())?;
+    let mut archive = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut stats = ExportStats::default();
+
+    let manifest = serde_json::json!({
+        "format": "ripples-local-v1",
+        "name": instance_id,
+        "createdAt": timestamp,
+        "note": "Local export. RipplesLauncher does not download or distribute game content."
+    });
+    archive
+        .start_file("ripples-manifest.json", options)
+        .map_err(|error| error.to_string())?;
+    archive
+        .write_all(manifest.to_string().as_bytes())
+        .map_err(|error| error.to_string())?;
+
+    let version_json_name = version_json
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(instance_id);
+    add_zip_file(
+        &mut archive,
+        &version_json,
+        &format!("versions/{instance_id}/{version_json_name}"),
+        options,
+        &mut stats,
+    )?;
+    let version_jar = version_dir.join(format!("{instance_id}.jar"));
+    add_zip_file(
+        &mut archive,
+        &version_jar,
+        &format!("versions/{instance_id}/{instance_id}.jar"),
+        options,
+        &mut stats,
+    )?;
+
+    for folder in [
+        "mods",
+        "config",
+        "resourcepacks",
+        "shaderpacks",
+        "datapacks",
+    ] {
+        add_zip_dir(
+            &mut archive,
+            &game_dir.join(folder),
+            folder,
+            options,
+            &mut stats,
+        )?;
+    }
+    for file_name in ["options.txt", "servers.dat"] {
+        add_zip_file(
+            &mut archive,
+            &game_dir.join(file_name),
+            file_name,
+            options,
+            &mut stats,
+        )?;
+    }
+
+    let file = archive.finish().map_err(|error| error.to_string())?;
+    let bytes = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+    Ok(ExportResult {
+        path: output_path.to_string_lossy().to_string(),
+        files: stats.files,
+        bytes,
+    })
+}
+
+fn add_zip_file(
+    archive: &mut ZipWriter<File>,
+    source: &Path,
+    archive_name: &str,
+    options: SimpleFileOptions,
+    stats: &mut ExportStats,
+) -> Result<(), String> {
+    if !source.is_file() {
+        return Ok(());
+    }
+    if stats.files >= MAX_EXPORT_FILES || stats.bytes >= MAX_EXPORT_BYTES {
+        return Err("这个包太大了……人家怕装不下，先少放一点吧。".to_string());
+    }
+    archive
+        .start_file(archive_name, options)
+        .map_err(|error| error.to_string())?;
+    let mut file = File::open(source).map_err(|error| error.to_string())?;
+    let copied = std::io::copy(&mut file, archive).map_err(|error| error.to_string())?;
+    stats.files += 1;
+    stats.bytes += copied;
+    Ok(())
+}
+
+fn add_zip_dir(
+    archive: &mut ZipWriter<File>,
+    root: &Path,
+    prefix: &str,
+    options: SimpleFileOptions,
+    stats: &mut ExportStats,
+) -> Result<(), String> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let archive_name = format!("{prefix}/{name}");
+        if file_type.is_dir() {
+            if matches!(
+                name.as_str(),
+                "natives-rl" | "logs" | "crash-reports" | "screenshots"
+            ) {
+                continue;
+            }
+            add_zip_dir(archive, &path, &archive_name, options, stats)?;
+        } else if file_type.is_file() {
+            add_zip_file(archive, &path, &archive_name, options, stats)?;
+        }
+    }
+    Ok(())
+}
+
+fn sanitize_file_name(name: &str) -> String {
+    let mut output = String::new();
+    for character in name.chars() {
+        if character.is_alphanumeric() || matches!(character, '-' | '_' | '.') {
+            output.push(character);
+        } else {
+            output.push('_');
+        }
+    }
+    let trimmed = output.trim_matches('.').trim_matches('_');
+    if trimmed.is_empty() {
+        "instance".to_string()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+pub fn import_modpack(
+    game_dir: &str,
+    archive_path: &str,
+    name: Option<&str>,
+) -> Result<ImportResult, String> {
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err("这个世界好像不在原来的地方了……人家找不到它的文件夹。".to_string());
+    }
+    let archive_path = PathBuf::from(archive_path);
+    if !archive_path.is_file() {
+        return Err("人家没有找到那个整合包……路径对吗？".to_string());
+    }
+    let extension = archive_path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    if extension != "zip" && extension != "mrpack" {
+        return Err("现在只认识 .zip 和 .mrpack 这两种行囊……".to_string());
+    }
+
+    let pack_name = if let Some(raw) = name {
+        sanitize_pack_name(raw)
+            .ok_or_else(|| "这个整合包名字里藏着不该有的小路……换一个名字吧。".to_string())?
+    } else if let Some(manifest_name) = read_manifest_name(&archive_path) {
+        sanitize_pack_name(&manifest_name).unwrap_or_else(|| "整合包".to_string())
+    } else {
+        archive_path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .and_then(sanitize_pack_name)
+            .unwrap_or_else(|| "整合包".to_string())
+    };
+
+    let target = game_dir.join("versions").join(&pack_name);
+    if target.exists() {
+        return Err(format!(
+            "已经有一个叫「{pack_name}」的世界了……人家不想把它弄混。"
+        ));
+    }
+    fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+
+    let result = import_modpack_inner(&archive_path, &target, &pack_name);
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&target);
+    }
+    result
+}
+
+fn import_modpack_inner(
+    archive_path: &Path,
+    target: &Path,
+    pack_name: &str,
+) -> Result<ImportResult, String> {
+    let file = File::open(archive_path).map_err(|error| error.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let prefix = find_override_prefix(&mut archive);
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let mut missing = Vec::new();
+    let mut seen_missing = HashSet::new();
+
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+        let entry_name = enclosed.to_string_lossy().replace('\\', "/");
+        let relative = if prefix.is_empty() {
+            if is_manifest_file(&entry_name)
+                || entry_name.starts_with("overrides/")
+                || entry_name.starts_with("client-overrides/")
+                || entry_name.starts_with("minecraft/")
+                || entry_name.starts_with(".minecraft/")
+            {
+                continue;
+            }
+            entry_name
+        } else {
+            let Some(stripped) = entry_name.strip_prefix(prefix.as_str()) else {
+                continue;
+            };
+            stripped.to_string()
+        };
+        let relative = relative.trim_start_matches('/');
+        if relative.is_empty() || relative.contains("..") {
+            continue;
+        }
+        if files >= 50_000 || bytes >= 2 * 1024 * 1024 * 1024 {
+            return Err("这个整合包太大了……人家怕装不下，先少放一点吧。".to_string());
+        }
+
+        let destination = target.join(relative);
+        if !destination.starts_with(target) {
+            continue;
+        }
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let mut output = File::create(&destination).map_err(|error| error.to_string())?;
+        let copied = std::io::copy(&mut entry, &mut output).map_err(|error| error.to_string())?;
+        files += 1;
+        bytes += copied;
+    }
+
+    if let Some(text) = read_zip_text(archive_path, "modrinth.index.json", 512 * 1024) {
+        if let Ok(json) = serde_json::from_str::<Value>(&text) {
+            if let Some(entries) = json.get("files").and_then(Value::as_array) {
+                for entry in entries {
+                    if let Some(path) = entry.get("path").and_then(Value::as_str) {
+                        if !target.join(path).is_file() && seen_missing.insert(path.to_string()) {
+                            missing.push(path.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(text) = read_zip_text(archive_path, "manifest.json", 512 * 1024) {
+        if let Ok(json) = serde_json::from_str::<Value>(&text) {
+            if let Some(entries) = json.get("files").and_then(Value::as_array) {
+                for entry in entries {
+                    let project = entry.get("projectID").and_then(Value::as_u64);
+                    let file = entry.get("fileID").and_then(Value::as_u64);
+                    if let (Some(project), Some(file)) = (project, file) {
+                        let label =
+                            format!("CurseForge projectID {project} / fileID {file}（需要手动补）");
+                        if seen_missing.insert(label.clone()) {
+                            missing.push(label);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !has_version_json(&target.join("versions")) {
+        let label = format!("versions/{pack_name}/{pack_name}.json（压缩包内没有版本 JSON）");
+        if seen_missing.insert(label.clone()) {
+            missing.push(label);
+        }
+    }
+
+    let report_path = target.join("ripples-import-report.txt");
+    let mut report = String::new();
+    report.push_str("RipplesLauncher local import report\n");
+    report.push_str(&format!("pack: {pack_name}\n"));
+    report.push_str(&format!("format: {}\n", detect_pack_format(archive_path)));
+    report.push_str(&format!("files: {files}\n"));
+    report.push_str(&format!("bytes: {bytes}\n"));
+    report.push_str("missing:\n");
+    for item in &missing {
+        report.push_str("- ");
+        report.push_str(item);
+        report.push('\n');
+    }
+    fs::write(&report_path, report).map_err(|error| error.to_string())?;
+
+    Ok(ImportResult {
+        name: pack_name.to_string(),
+        target_dir: target.to_string_lossy().to_string(),
+        files,
+        missing,
+        report_path: report_path.to_string_lossy().to_string(),
+    })
+}
+
+fn find_override_prefix(archive: &mut ZipArchive<File>) -> String {
+    for index in 0..archive.len() {
+        let Ok(entry) = archive.by_index(index) else {
+            continue;
+        };
+        let name = entry.name().replace('\\', "/");
+        for prefix in [
+            "overrides/",
+            "client-overrides/",
+            "minecraft/",
+            ".minecraft/",
+        ] {
+            if name.starts_with(prefix) {
+                return prefix.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn read_manifest_name(path: &Path) -> Option<String> {
+    for member in ["modrinth.index.json", "manifest.json", "modpack.json"] {
+        if let Some(text) = read_zip_text(path, member, 256 * 1024) {
+            if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                if let Some(name) = json.get("name").and_then(Value::as_str).and_then(non_empty) {
+                    return Some(name);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn detect_pack_format(path: &Path) -> &'static str {
+    if read_zip_text(path, "modrinth.index.json", 64).is_some() {
+        "modrinth"
+    } else if read_zip_text(path, "manifest.json", 64).is_some() {
+        "curseforge"
+    } else if read_zip_text(path, "mmc-pack.json", 64).is_some() {
+        "multimc"
+    } else if read_zip_text(path, "modpack.json", 64).is_some() {
+        "hmcl"
+    } else {
+        "archive"
+    }
+}
+
+fn sanitize_pack_name(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return None;
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') {
+        return None;
+    }
+    if trimmed.chars().any(|character| {
+        character.is_control() || matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*')
+    }) {
+        return None;
+    }
+    let cleaned = trimmed
+        .trim_matches(|character| character == '.' || character == ' ')
+        .to_string();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.chars().take(80).collect())
+    }
+}
+
+fn is_manifest_file(name: &str) -> bool {
+    matches!(
+        name,
+        "modrinth.index.json"
+            | "manifest.json"
+            | "mmc-pack.json"
+            | "modpack.json"
+            | "ripples-manifest.json"
+            | "modpack.zip"
+            | "modpack.mrpack"
+    )
+}
+
+fn has_version_json(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            fs::read_dir(&path)
+                .map(|children| {
+                    children.flatten().any(|child| {
+                        child
+                            .path()
+                            .extension()
+                            .map(|extension| extension.eq_ignore_ascii_case("json"))
+                            .unwrap_or(false)
+                    })
+                })
+                .unwrap_or(false)
+        } else {
+            path.extension()
+                .map(|extension| extension.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1152,5 +1625,46 @@ side="BOTH"
         assert_eq!(metadata.id.as_deref(), Some("examplemod"));
         assert_eq!(metadata.dependencies, vec!["othermod"]);
         assert_eq!(metadata.game_versions, vec!["[1.20.1,1.21)"]);
+    }
+
+    #[test]
+    fn imports_local_modpack_overrides() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        assert!(sanitize_pack_name("../evil").is_none());
+        assert_eq!(sanitize_pack_name("My Pack"), Some("My Pack".to_string()));
+
+        let root = std::env::temp_dir().join(format!("ripples-import-{}", std::process::id()));
+        let game = root.join("game");
+        fs::create_dir_all(&game).expect("game dir");
+        let archive_path = root.join("pack.zip");
+        let file = File::create(&archive_path).expect("archive");
+        let mut archive = ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+        archive
+            .start_file("overrides/mods/example.jar", options)
+            .unwrap();
+        archive.write_all(b"fake mod").unwrap();
+        archive
+            .start_file("overrides/options.txt", options)
+            .unwrap();
+        archive.write_all(b"lang:zh_cn").unwrap();
+        archive.finish().unwrap();
+
+        let result = import_modpack(
+            game.to_str().unwrap(),
+            archive_path.to_str().unwrap(),
+            Some("TestPack"),
+        )
+        .expect("import");
+        assert_eq!(result.name, "TestPack");
+        assert!(Path::new(&result.target_dir)
+            .join("mods/example.jar")
+            .is_file());
+        assert!(!result.missing.is_empty());
+        assert!(Path::new(&result.report_path).is_file());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

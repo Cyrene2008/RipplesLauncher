@@ -118,6 +118,8 @@ cancelLaunch(pid)
 | `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
 | `scan_instance_resources` | 扫描 `mods`/`resourcepacks`/`shaderpacks`/`datapacks`/`saves` | 只读 |
 | `analyze_mods` | 读取本地模组元数据，检查重复 modId、缺失/停用前置、`breaks` 冲突 | 只读 |
+| `export_instance` | 把本地实例的版本 JSON/JAR、mods、config、资源包、光影、数据包、options、servers 写成一个 zip | 只读实例 + 写 `exports/`；不含存档 |
+| `import_modpack` | 解开本地 zip/mrpack 的 overrides，写缺文件报告 | 只写 `versions/<name>`；路径清洗、配额、失败清理 |
 | `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名；路径必须在选中 gameDir 内 | 只改目标文件；同名冲突拒绝；存档拒绝 |
 | `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许选中 gameDir 下的 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
 | `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
@@ -192,6 +194,13 @@ cancelLaunch(pid)
 - `read_latest_crash_report(game_dir)`：优先最新的 `crash-reports/*.txt`/`.log`；没有崩溃报告时回退 `logs/latest.log`。
 - 只读最后 512 KB / 最多 800 行；前端用 `src/lib/log-analysis.ts` 的本地规则给出线索。
 - 不解析/执行报告里的代码，不自动删除或修改文件。
+
+### 3.7 本地整合包
+
+- **导出**：`export_instance` 写 `%APPDATA%/RipplesLauncher/exports/<id>-<timestamp>.zip`；包含版本 JSON/JAR、`mods`、`config`、`resourcepacks`、`shaderpacks`、`datapacks`、`options.txt`、`servers.dat`；不含存档/截图/日志。
+- **导入**：`import_modpack` 读取本地 `.zip`/`.mrpack`，识别 `overrides/`、`client-overrides/`、`minecraft/`、`.minecraft/` 或根目录；只解开本地文件，缺文件写入 `ripples-import-report.txt`。
+- **安全**：`enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录；不执行包内代码。
+- **不下载**：Modrinth/CurseForge 声明的文件只用于“缺文件清单”，不会联网补全。
 - 旧版 `minecraftArguments` 只做空白切分，未处理引号。
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。
@@ -261,9 +270,9 @@ bun run tauri:build
 当前验证结果（26.0.0）：
 
 - `bun run typecheck`：通过。
-- `bun run build`：通过；主包约 235 KB（图标子集优化后）。
+- `bun run build`：通过；主包约 236 KB（图标子集优化后）。
 - `cargo check`：通过。
-- `cargo test`：2 个元数据解析测试通过（Fabric / Forge）。
+- `cargo test`：3 个测试通过（Fabric / Forge 元数据、本地整合包 overrides 导入）。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。
 
 ---

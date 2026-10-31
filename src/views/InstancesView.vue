@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
   FluentCard,
@@ -26,12 +27,14 @@ type WorldFilter = 'all' | 'favorite' | 'hidden'
 const search = ref('')
 const filter = ref<WorldFilter>('all')
 const notice = ref<{
-  severity: 'success' | 'error' | 'info'
+  severity: 'success' | 'warning' | 'error' | 'info'
   title: string
   message: string
 } | null>(null)
 const deleteArmedId = ref('')
 const deletingId = ref('')
+const archivePath = ref('')
+const importing = ref(false)
 let disarmTimer: number | undefined
 
 const filterModel = computed({
@@ -133,6 +136,91 @@ async function scan(): Promise<void> {
   tasks.setStep(task.id, 1, 'done')
   tasks.setStep(task.id, 2, 'done')
   tasks.complete(task.id)
+}
+
+async function pickArchive(): Promise<void> {
+  if (!isTauri()) {
+    notice.value = {
+      severity: 'info',
+      title: '预览里请手动填路径',
+      message: '桌面端才会打开文件选择器……现在可以直接把整合包路径粘进来。',
+    }
+    return
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: '整合包', extensions: ['zip', 'mrpack'] }],
+    })
+    if (typeof selected === 'string') {
+      archivePath.value = selected
+    }
+  } catch (error) {
+    notice.value = {
+      severity: 'error',
+      title: '没有打开文件选择器……',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+async function importModpack(): Promise<void> {
+  if (importing.value) return
+  const archive = archivePath.value.trim()
+  if (!archive) {
+    notice.value = {
+      severity: 'info',
+      title: '还没有选整合包呢',
+      message: '先选一个 .zip 或 .mrpack，人家再替你解开。',
+    }
+    return
+  }
+  const gameDir = settings.gameDirectory.trim() || app.activeInstance?.gameDir || ''
+  if (!gameDir) {
+    notice.value = {
+      severity: 'warning',
+      title: '先告诉人家世界住在哪里',
+      message: '去「习惯」里填一个游戏目录，再回来导入，好吗？',
+    }
+    return
+  }
+
+  const task = tasks.create(
+    '解开一个本地整合包',
+    '只解开包里的文件，不会下载任何内容',
+    ['读取压缩包', '解开 overrides', '写缺文件清单'],
+  )
+  tasks.setStep(task.id, 0, 'running')
+  importing.value = true
+  notice.value = null
+  try {
+    const result = await bridge.importModpack(gameDir, archive)
+    tasks.setStep(task.id, 0, 'done')
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+    notice.value = {
+      severity: 'success',
+      title: '整合包已经解开',
+      message:
+        result.missing.length > 0
+          ? `新世界「${result.name}」在 ${result.targetDir}。还缺 ${result.missing.length} 个文件，清单在 ${result.reportPath}。`
+          : `新世界「${result.name}」在 ${result.targetDir}，包里的文件都齐了。`,
+    }
+    archivePath.value = ''
+    await app.refreshInstances()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    tasks.fail(task.id, message)
+    notice.value = {
+      severity: 'error',
+      title: '这个整合包没有解开……',
+      message,
+    }
+  } finally {
+    importing.value = false
+  }
 }
 
 function isFavorite(id: string): boolean {
@@ -293,6 +381,37 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
       </div>
     </FluentCard>
 
+    <FluentCard class="scan-card import-card">
+      <div class="scan-copy">
+        <div class="scan-title">
+          <FluentIcon icon="arrow-upload-20-regular" :width="18" />
+          导入本地整合包
+        </div>
+        <p>
+          选一个 <span class="rl-mono">.zip</span> 或 <span class="rl-mono">.mrpack</span>，
+          人家只解开包里的 overrides；缺什么会列清单，不会替你下载。
+        </p>
+      </div>
+      <div class="scan-actions">
+        <FluentTextBox
+          v-model="archivePath"
+          placeholder="整合包路径，例如 D:\Packs\MyPack.mrpack"
+          clearable
+          class="scan-input"
+        />
+        <FluentButton variant="secondary" :disabled="importing" @click="pickArchive">
+          选择文件
+        </FluentButton>
+        <FluentButton
+          variant="primary"
+          :disabled="importing || !archivePath.trim()"
+          @click="importModpack"
+        >
+          {{ importing ? '正在解开……' : '导入' }}
+        </FluentButton>
+      </div>
+    </FluentCard>
+
     <div class="toolbar">
       <FluentTextBox
         v-model="search"
@@ -427,6 +546,10 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
 
 .scan-card {
   padding: 0;
+}
+
+.import-card {
+  margin-top: 12px;
 }
 
 .scan-card :deep(.fluent-card-content) {

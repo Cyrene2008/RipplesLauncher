@@ -3,8 +3,8 @@ use crate::instance;
 use crate::java;
 use crate::launch;
 use crate::model::{
-    AppInfo, CrashReport, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult,
-    LaunchStage, LogTail, ModIssue, ResourceEntry,
+    AppInfo, CrashReport, ExportResult, ImportResult, InstanceSummary, JavaInfo, LaunchExit,
+    LaunchOptions, LaunchResult, LaunchStage, LogTail, ModIssue, ResourceEntry,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -106,6 +106,20 @@ pub fn delete_instance(game_dir: String, instance_id: String) -> Result<(), Stri
 #[tauri::command(rename_all = "camelCase")]
 pub fn analyze_mods(game_dir: String) -> Result<Vec<ModIssue>, String> {
     instance::analyze_mods(&game_dir)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn export_instance(game_dir: String, instance_id: String) -> Result<ExportResult, String> {
+    instance::export_instance(&game_dir, &instance_id)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn import_modpack(
+    game_dir: String,
+    archive_path: String,
+    name: Option<String>,
+) -> Result<ImportResult, String> {
+    instance::import_modpack(&game_dir, &archive_path, name.as_deref())
 }
 
 #[tauri::command(rename_all = "camelCase")]

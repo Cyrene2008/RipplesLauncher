@@ -76,6 +76,20 @@ export interface CrashReport {
   truncated: boolean
 }
 
+export interface ExportResult {
+  path: string
+  files: number
+  bytes: number
+}
+
+export interface ImportResult {
+  name: string
+  targetDir: string
+  files: number
+  missing: string[]
+  reportPath: string
+}
+
 export interface LaunchResult {
   pid: number
   command: string

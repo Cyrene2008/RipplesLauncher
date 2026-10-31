@@ -339,10 +339,11 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 本地导入 `.zip`/`.mrpack` | ⏳ | 只应用包内文件与本地已有文件；缺文件列出清单，不下载 |
-| 格式识别 | ⏳ | Modrinth / CurseForge / MMC / HMCL / 纯压缩包 |
-| 路径安全 | ⏳ | `enclosed_name`、拒绝绝对路径/`..`/符号链接、配额 |
-| 导出 zip/mrpack | ⏳ | 本地规则式导出；不做远程 hash 查询；可选包含 Java |
+| 本地导入 `.zip`/`.mrpack` | ✅ | 只应用包内 overrides；缺文件写入 `ripples-import-report.txt`，不下载 |
+| 格式识别 | 🟡 | Modrinth / CurseForge / 纯压缩包；MMC/HMCL 仅做名称/格式识别，完整组件映射待补 |
+| 路径安全 | ✅ | `enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录 |
+| 导出 zip | ✅ | 版本 JSON/JAR、mods、config、资源包、光影、数据包、options.txt、servers.dat；不含存档 |
+| 导出 mrpack / 完整选项树 | ⏳ | 待补 |
 | 远程内容补全 | ⛔ | 不提供 |
 
 ---
@@ -368,6 +369,7 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 - Mod 本地元数据与依赖提示：Fabric / Quilt / Forge / NeoForge / LiteLoader；重复 modId、缺失/停用前置、声明冲突。
 - 元数据解析单测：Fabric / Forge 两个样例通过。
 - 任务页：扫描、批量整理、移入回收站的进度与子步骤。
+- 本地整合包：导出 zip；导入 zip/mrpack 的 overrides；缺文件报告；路径与配额安全。
 - 日志轻量线索提示（OutOfMemory、Java 版本、缺失依赖、重复 Mod、Mixin、显卡等本地规则）。
 - 崩溃报告：读取最新 `crash-reports` 或 `latest.log`，并用同一套本地规则给出线索。
 - WinUI 3 / Fluent 浅粉视觉：浅粉底、白色圆角卡片、左侧图标导航、粉色强调、右下启动台。
