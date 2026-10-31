@@ -161,6 +161,7 @@ const statusLabel = computed(() => {
           v-if="settings.musicPath"
           class="music-toggle"
           type="button"
+          :aria-label="musicPlaying ? '暂停背景音乐' : '播放背景音乐'"
           :title="musicPlaying ? '让音乐先歇一会儿' : '放一点音乐'"
           @click="toggleMusic"
         >

@@ -198,7 +198,7 @@ cancelLaunch(pid)
 
 ### 3.7 本地整合包
 
-- **导出**：`export_instance` 写 `%APPDATA%/RipplesLauncher/exports/<id>-<timestamp>.zip`；包含版本 JSON/JAR、`mods`、`config`、`resourcepacks`、`shaderpacks`、`datapacks`、`options.txt`、`servers.dat`；不含存档/截图/日志。
+- **导出**：`export_instance` 写 zip；`export_mrpack` 写 `modrinth.index.json` + `overrides/`。zip 含版本 JSON/JAR、`mods`、`config`、`resourcepacks`、`shaderpacks`、`datapacks`、`options.txt`、`servers.dat`；mrpack 不塞游戏本体。
 - **导入**：`import_modpack` 读取本地 `.zip`/`.mrpack`，识别 `overrides/`、`client-overrides/`、`minecraft/`、`.minecraft/` 或根目录；只解开本地文件，缺文件写入 `ripples-import-report.txt`。
 - **安全**：`enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录；不执行包内代码。
 - **不下载**：Modrinth/CurseForge 声明的文件只用于“缺文件清单”，不会联网补全。

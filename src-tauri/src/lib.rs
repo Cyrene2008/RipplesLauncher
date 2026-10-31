@@ -23,6 +23,7 @@ pub fn run() {
             commands::delete_instance,
             commands::analyze_mods,
             commands::export_instance,
+            commands::export_mrpack,
             commands::import_modpack,
             commands::install_mod,
             commands::read_log_tail,

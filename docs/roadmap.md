@@ -118,7 +118,8 @@
 - [x] 只应用包内 `overrides` 与本地文件；缺文件写入 `ripples-import-report.txt`，不下载。
 - [x] 路径安全：`enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录。
 - [x] 导出 zip：版本 JSON/JAR、mods、config、资源包、光影、数据包、options、servers。
-- [ ] 导出 mrpack、完整选项树、存档/截图可选。
+- [x] 导出 mrpack：`modrinth.index.json` + `overrides/`；不塞游戏本体。
+- [ ] 导出完整选项树、存档/截图可选。
 - [ ] MMC/HMCL 组件与启动参数完整映射。
 - [ ] 导入后自动生成缺失的版本 JSON（仅本地，不下载）。
 
@@ -174,7 +175,7 @@
 - [ ] CI：`bun run typecheck`、`bun run build`、`cargo test`、`cargo clippy`、`cargo fmt --check`。
 - [ ] 打包：Windows 安装包/便携版；图标/版本信息；代码签名（如具备）。
 - [ ] 日志轮换与诊断导出（脱敏）。
-- [ ] 可访问性审计：键盘、焦点、对比度、减少动画、缩放。
+- [ ] 可访问性审计：焦点环/减少动画已有基础；键盘全流程、对比度、缩放待审。
 - [ ] 许可证/第三方 NOTICE/隐私政策终审。
 - [ ] 发布说明与迁移指南。
 

@@ -6,6 +6,22 @@
     0 16px 40px -26px color-mix(in srgb, var(--accent) 48%, transparent);
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* WinUI 3 / Fluent light surface tuned for RipplesLauncher. */
 .fluent-theme {
   --accent: var(--fluent-accent, #e85d9e);

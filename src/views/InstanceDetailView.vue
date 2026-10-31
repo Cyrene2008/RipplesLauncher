@@ -147,6 +147,34 @@ async function persistSetup(): Promise<void> {
   }
 }
 
+async function exportMrpack(): Promise<void> {
+  if (!instance.value || exporting.value) return
+  const target = instance.value
+  const task = tasks.create(
+    '把这个世界收成 Modrinth 整合包',
+    '只放 overrides 和索引，不塞游戏本体',
+    ['整理文件', '写入 mrpack', '收尾'],
+  )
+  tasks.setStep(task.id, 0, 'running')
+  exporting.value = true
+  exportError.value = ''
+  exportResult.value = null
+  try {
+    const result = await bridge.exportMrpack(target.gameDir, target.id)
+    exportResult.value = result
+    tasks.setStep(task.id, 0, 'done')
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    exportError.value = message
+    tasks.fail(task.id, message)
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function exportInstance(): Promise<void> {
   if (!instance.value || exporting.value) return
   const target = instance.value
@@ -507,7 +535,11 @@ function launch(): void {
             <div class="overview-actions">
               <FluentButton variant="secondary" :disabled="exporting" @click="exportInstance">
                 <FluentIcon icon="arrow-download-20-regular" :width="15" />
-                {{ exporting ? '正在收好……' : '导出本地整合包' }}
+                {{ exporting ? '正在收好……' : '导出 zip' }}
+              </FluentButton>
+              <FluentButton variant="secondary" :disabled="exporting" @click="exportMrpack">
+                <FluentIcon icon="arrow-download-20-regular" :width="15" />
+                导出 .mrpack
               </FluentButton>
               <FluentButton
                 v-if="exportResult && !exportResult.path.startsWith('（')"

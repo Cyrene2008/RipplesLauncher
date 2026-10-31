@@ -1255,6 +1255,106 @@ pub fn export_instance(game_dir: &str, instance_id: &str) -> Result<ExportResult
     })
 }
 
+pub fn export_mrpack(game_dir: &str, instance_id: &str) -> Result<ExportResult, String> {
+    if instance_id.is_empty()
+        || instance_id.contains("..")
+        || instance_id.contains('/')
+        || instance_id.contains('\\')
+    {
+        return Err("这个名字里藏着不该有的小路……人家不敢打包。".to_string());
+    }
+
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err("这个世界好像不在原来的地方了……人家找不到它的文件夹。".to_string());
+    }
+    let version_dir = game_dir.join("versions").join(instance_id);
+    if !version_dir.is_dir() {
+        return Err("人家没有找到这个世界的版本小房间。".to_string());
+    }
+    let version_json = find_version_json(&version_dir)
+        .ok_or_else(|| "这个世界的版本 JSON 不在……人家不知道该写哪个游戏版本。".to_string())?;
+    let version_value: Value = fs::read_to_string(&version_json)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let minecraft_version = version_value
+        .get("inheritsFrom")
+        .and_then(Value::as_str)
+        .or_else(|| version_value.get("id").and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_string();
+
+    let export_root = dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("RipplesLauncher")
+        .join("exports");
+    fs::create_dir_all(&export_root).map_err(|error| error.to_string())?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let safe_name = sanitize_file_name(instance_id);
+    let output_path = export_root.join(format!("{safe_name}-{timestamp}.mrpack"));
+    let file = File::create(&output_path).map_err(|error| error.to_string())?;
+    let mut archive = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut stats = ExportStats::default();
+
+    let mut dependencies = serde_json::Map::new();
+    if !minecraft_version.is_empty() {
+        dependencies.insert("minecraft".to_string(), Value::String(minecraft_version));
+    }
+    let index = serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": "1.0.0",
+        "name": instance_id,
+        "summary": "Local export from RipplesLauncher",
+        "files": [],
+        "dependencies": Value::Object(dependencies),
+    });
+    archive
+        .start_file("modrinth.index.json", options)
+        .map_err(|error| error.to_string())?;
+    archive
+        .write_all(index.to_string().as_bytes())
+        .map_err(|error| error.to_string())?;
+
+    for folder in [
+        "mods",
+        "config",
+        "resourcepacks",
+        "shaderpacks",
+        "datapacks",
+    ] {
+        add_zip_dir(
+            &mut archive,
+            &game_dir.join(folder),
+            &format!("overrides/{folder}"),
+            options,
+            &mut stats,
+        )?;
+    }
+    for file_name in ["options.txt", "servers.dat"] {
+        add_zip_file(
+            &mut archive,
+            &game_dir.join(file_name),
+            &format!("overrides/{file_name}"),
+            options,
+            &mut stats,
+        )?;
+    }
+
+    let file = archive.finish().map_err(|error| error.to_string())?;
+    let bytes = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+    Ok(ExportResult {
+        path: output_path.to_string_lossy().to_string(),
+        files: stats.files,
+        bytes,
+    })
+}
+
 fn add_zip_file(
     archive: &mut ZipWriter<File>,
     source: &Path,

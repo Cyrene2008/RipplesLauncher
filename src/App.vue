@@ -40,7 +40,7 @@ onMounted(async () => {
       </div>
     </Transition>
 
-    <div v-if="app.notice" class="global-toast">
+    <div v-if="app.notice" class="global-toast" role="status" aria-live="polite">
       <FluentInfoBar
         :severity="app.notice.severity"
         :title="app.notice.title"

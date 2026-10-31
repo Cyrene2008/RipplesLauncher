@@ -114,6 +114,11 @@ pub fn export_instance(game_dir: String, instance_id: String) -> Result<ExportRe
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn export_mrpack(game_dir: String, instance_id: String) -> Result<ExportResult, String> {
+    instance::export_mrpack(&game_dir, &instance_id)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn import_modpack(
     game_dir: String,
     archive_path: String,

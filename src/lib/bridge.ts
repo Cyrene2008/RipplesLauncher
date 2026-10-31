@@ -102,6 +102,21 @@ export const bridge = {
     )
   },
 
+  exportMrpack(gameDir: string, instanceId: string): Promise<ExportResult> {
+    return call(
+      'export_mrpack',
+      { gameDir, instanceId },
+      async () => {
+        await wait(400)
+        return {
+          path: '（浏览器预览不会真的写出文件）',
+          files: 0,
+          bytes: 0,
+        }
+      },
+    )
+  },
+
   importModpack(
     gameDir: string,
     archivePath: string,

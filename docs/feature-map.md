@@ -56,7 +56,7 @@
 | Toast / Hint / Modal | 🟡 | 使用 Fluent `InfoBar`；还没有统一 Toast/Modal 队列 |
 | 页面加载/错误状态 | 🟡 | 各页有 loading/empty/error，但未抽象为 `PageShell` |
 | 拖放 | 🟡 | `.jar`/`.litemod` 放进当前世界 mods；`.zip`/`.mrpack` 带到世界页导入；`.xaml`/日志/截图待补 |
-| 可访问性 | 🟡 | 有基本 aria/键盘按钮；需补焦点环、减少动画、200% 缩放 |
+| 可访问性 | 🟡 | 有基本 aria/键盘按钮、`focus-visible` 焦点环、`prefers-reduced-motion`；完整 Tab 顺序/高对比度待补 |
 
 ---
 
@@ -343,7 +343,8 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 | 格式识别 | 🟡 | Modrinth / CurseForge / 纯压缩包；MMC/HMCL 仅做名称/格式识别，完整组件映射待补 |
 | 路径安全 | ✅ | `enclosed_name`、包名清洗、5 万文件 / 2 GB 配额、失败清理目标目录 |
 | 导出 zip | ✅ | 版本 JSON/JAR、mods、config、资源包、光影、数据包、options.txt、servers.dat；不含存档 |
-| 导出 mrpack / 完整选项树 | ⏳ | 待补 |
+| 导出 mrpack | ✅ | `modrinth.index.json` + `overrides/`；不塞游戏本体、不伪造下载条目 |
+| 导出完整选项树 / 存档截图 | ⏳ | 待补 |
 | 远程内容补全 | ⛔ | 不提供 |
 
 ---
@@ -373,6 +374,7 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 - 拖放：`.jar`/`.litemod` 安装到当前世界；`.zip`/`.mrpack` 带到世界页。
 - 背景与音乐：本地图片背景（透明度/模糊）、本地音乐（音量/自动播放/循环、状态栏暂停）。
 - 本地整合包：导出 zip；导入 zip/mrpack 的 overrides；缺文件报告；路径与配额安全。
+- Modrinth 导出：`modrinth.index.json` + `overrides/`，不包含游戏本体。
 - 日志轻量线索提示（OutOfMemory、Java 版本、缺失依赖、重复 Mod、Mixin、显卡等本地规则）。
 - 崩溃报告：读取最新 `crash-reports` 或 `latest.log`，并用同一套本地规则给出线索。
 - WinUI 3 / Fluent 浅粉视觉：浅粉底、白色圆角卡片、左侧图标导航、粉色强调、右下启动台。
