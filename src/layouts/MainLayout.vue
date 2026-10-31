@@ -73,12 +73,13 @@ const statusLabel = computed(() => {
     </div>
 
     <footer class="app-statusbar">
-      <span class="statusbar-item">
-        <span class="statusbar-dot" :class="{ live: app.launchState === 'running' }" />
-        {{ statusLabel }}
-      </span>
-      <span class="statusbar-spacer" />
-      <span class="statusbar-item muted">RipplesLauncher {{ app.appInfo?.version ?? '26.0.0' }}</span>
+        <span class="statusbar-item">
+          <span class="statusbar-dot" :class="{ live: app.launchState === 'running' }" />
+          {{ statusLabel }}
+        </span>
+        <span class="statusbar-spacer" />
+        <span class="statusbar-item muted hotkey-hint">Enter 出发 · Esc 回来 · F5 刷新</span>
+        <span class="statusbar-item muted">RipplesLauncher {{ app.appInfo?.version ?? '26.0.0' }}</span>
     </footer>
   </div>
 </template>
@@ -204,6 +205,10 @@ const statusLabel = computed(() => {
   opacity: 0.78;
 }
 
+.hotkey-hint {
+  opacity: 0.58;
+}
+
 .statusbar-spacer {
   flex: 1;
 }
@@ -267,6 +272,10 @@ const statusLabel = computed(() => {
   .app-body :deep(.navigation-view-pane) {
     flex-basis: 68px;
     width: 68px;
+  }
+
+  .hotkey-hint {
+    display: none;
   }
 
   .app-body :deep(.menu-item-label),

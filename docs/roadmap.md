@@ -128,7 +128,8 @@
 
 - [ ] `PageShell`（loading/content/error，最短展示 400ms）。
 - [ ] Toast 队列、Modal Promise API、Hint 持久关闭。
-- [ ] 全局热键：`Esc`/`F5`/`Enter`/鼠标侧键；可访问性焦点环。
+- [x] 全局热键：`Enter` 启动、`Esc` 取消/回首页、`F5` 刷新世界/心跳。
+- [ ] `Ctrl+A` 全选 Mod、`F11` 显示隐藏、`F12` 临时显示隐藏功能、鼠标侧键返回。
 - [ ] 拖放路由：`.jar`/`.zip`/`.mrpack`/日志。
 - [ ] 主题/背景/音乐：本地图片与音频，缓存上限，尊重减少动画。
 - [ ] 声明式主页 DSL（JSON 卡片 + 能力白名单），禁止 XAML/JS。

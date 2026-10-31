@@ -52,7 +52,7 @@
 | 单实例 | ⏳ | 需要命名管道/互斥体与“唤起已有窗口” |
 | Splash / 启动动画 | ⏳ | 可选择做 RL 自己的涟漪开场 |
 | 窗口尺寸/位置持久化 | ⏳ | 当前只保存主题等设置 |
-| 热键 | ⏳ | 计划全局 composable |
+| 热键 | 🟡 | `Enter` 启动、`Esc` 取消/回首页、`F5` 刷新世界/心跳；`Ctrl+A`/`F11`/`F12`/鼠标侧键待补 |
 | Toast / Hint / Modal | 🟡 | 使用 Fluent `InfoBar`；还没有统一 Toast/Modal 队列 |
 | 页面加载/错误状态 | 🟡 | 各页有 loading/empty/error，但未抽象为 `PageShell` |
 | 拖放 | ⏳ | 计划统一 `useFileDrop` |
@@ -369,6 +369,7 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 - Mod 本地元数据与依赖提示：Fabric / Quilt / Forge / NeoForge / LiteLoader；重复 modId、缺失/停用前置、声明冲突。
 - 元数据解析单测：Fabric / Forge 两个样例通过。
 - 任务页：扫描、批量整理、移入回收站的进度与子步骤。
+- 热键：`Enter` 启动、`Esc` 取消/回首页、`F5` 刷新世界/心跳。
 - 本地整合包：导出 zip；导入 zip/mrpack 的 overrides；缺文件报告；路径与配额安全。
 - 日志轻量线索提示（OutOfMemory、Java 版本、缺失依赖、重复 Mod、Mixin、显卡等本地规则）。
 - 崩溃报告：读取最新 `crash-reports` 或 `latest.log`，并用同一套本地规则给出线索。

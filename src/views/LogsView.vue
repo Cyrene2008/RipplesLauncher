@@ -103,9 +103,17 @@ onMounted(() => {
   selectedId.value = app.activeInstanceId || app.instances[0]?.id || ''
   void load()
   syncTimer()
+  window.addEventListener('ripples:refresh-log', refreshFromHotkey)
 })
 
-onUnmounted(stopTimer)
+onUnmounted(() => {
+  window.removeEventListener('ripples:refresh-log', refreshFromHotkey)
+  stopTimer()
+})
+
+function refreshFromHotkey(): void {
+  void load()
+}
 
 function reveal(): void {
   if (!selectedInstance.value) return
