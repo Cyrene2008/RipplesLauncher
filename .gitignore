@@ -5,8 +5,8 @@
 # Local packaging artifacts.
 /release/
 
-# Public-site handoff stays local; deployment details are not published.
-/docs/site/rl-cyrene-hk.md
+# Documentation and site handoff stay local; not published with the repository.
+/docs/
 
 # JavaScript / frontend build outputs.
 node_modules/
