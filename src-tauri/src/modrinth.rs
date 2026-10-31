@@ -612,4 +612,26 @@ mod tests {
         assert!(!page.hits[0].project_id.is_empty());
         assert!(!page.hits[0].title.is_empty());
     }
+
+    #[test]
+    #[ignore]
+    fn live_version_pick_works() {
+        let client = http_client().expect("client");
+        let versions =
+            tauri::async_runtime::block_on(fetch_versions(&client, "sodium")).expect("versions");
+        let selected = pick_version(&versions, "mod", "1.21.1", "fabric").expect("fabric build");
+        assert!(selected
+            .loaders
+            .iter()
+            .any(|loader| loader.eq_ignore_ascii_case("fabric")));
+        let file = selected
+            .files
+            .iter()
+            .find(|file| file.primary)
+            .or_else(|| selected.files.first())
+            .expect("jar file");
+        assert!(file.filename.ends_with(".jar"));
+        assert!(allowed_file_url(&file.url));
+        assert!(!file.hashes.sha1.is_empty());
+    }
 }
