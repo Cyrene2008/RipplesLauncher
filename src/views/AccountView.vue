@@ -35,9 +35,7 @@ const modeOptions = [
 const profile = computed(() => account.state.account)
 const connected = computed(() => account.state.connected)
 const device = computed(() => account.device)
-const canBegin = computed(
-  () => Boolean(settings.microsoftClientId.trim()) && !account.polling && !account.busy,
-)
+const canBegin = computed(() => !account.polling && !account.busy)
 
 const expiresMinutes = computed(() =>
   device.value ? Math.max(1, Math.ceil(device.value.expiresIn / 60)) : 15,
@@ -61,24 +59,20 @@ const sessionLabel = computed(() => {
 
 const microsoftBlocked = computed(() => {
   const message = account.error.toLowerCase()
-  return (
-    message.includes('appid') ||
-    message.includes('白名单') ||
-    message.includes('app registration')
-  )
+  return message.includes('放行') || message.includes('mojang')
 })
 
 const microsoftStatus = computed(() => {
   if (connected.value) return '已登录'
   if (account.restoring) return '恢复中'
-  if (microsoftBlocked.value) return '等白名单'
+  if (microsoftBlocked.value) return '等放行'
   if (profile.value) return '需要重新登录'
   return '未登录'
 })
 
 async function beginLogin(): Promise<void> {
   copied.value = ''
-  await account.begin(settings.microsoftClientId)
+  await account.begin()
 }
 
 async function copyCode(): Promise<void> {
@@ -122,13 +116,13 @@ async function logout(): Promise<void> {
 onMounted(() => {
   void account.refresh()
   if (settings.accountMode === 'microsoft' && !account.state.connected) {
-    void account.restore(settings.microsoftClientId)
+    void account.restore()
   }
 })
 
 watch(mode, (value) => {
   if (value === 'microsoft' && !account.state.connected) {
-    void account.restore(settings.microsoftClientId)
+    void account.restore()
   }
 })
 </script>
@@ -165,7 +159,7 @@ watch(mode, (value) => {
     <FluentCard class="account-mode-card">
       <div class="account-mode-copy">
         <div class="account-kicker">这次想走哪条路？</div>
-        <p>选中的路会决定账号和启动参数，不会替你把世界搬走。</p>
+        <p>选中的路会决定用哪个名字出发，不会替你把世界搬走。</p>
       </div>
       <FluentSegmented v-model="mode" :items="modeOptions" />
     </FluentCard>
@@ -176,7 +170,7 @@ watch(mode, (value) => {
           <span class="account-icon"><FluentIcon icon="wifi-off-20-regular" :width="20" /></span>
           <div>
             <h2>离线档案</h2>
-            <p>不调用 Mojang 的 API，只在本机启动。</p>
+            <p>只在本机启动，不需要联网。</p>
           </div>
           <span class="rl-chip">可用</span>
         </div>
@@ -187,7 +181,7 @@ watch(mode, (value) => {
       <FluentCard class="account-card account-note-card">
         <h2>它不会做什么</h2>
         <ul>
-          <li>不会伪造正版会话，也不会连接正版验证服务器。</li>
+          <li>不会假装成别人的正版账号。</li>
           <li>不会把离线名字写进别人的账号。</li>
           <li>不会替你绕过服务器的白名单。</li>
         </ul>
@@ -200,7 +194,7 @@ watch(mode, (value) => {
           <span class="account-icon microsoft"><FluentIcon icon="person-20-regular" :width="20" /></span>
           <div>
             <h2>Microsoft 正版</h2>
-            <p>设备码登录 → Xbox Live → XSTS → 校验所有权。</p>
+            <p>用微软账号登录，确认你拥有游戏，然后出发。</p>
           </div>
           <span class="rl-chip" :class="{ accent: connected, warn: !connected }">
             {{ microsoftStatus }}
@@ -240,18 +234,12 @@ watch(mode, (value) => {
             <span class="device-expiry">这枚码约 {{ expiresMinutes }} 分钟内有效</span>
           </div>
           <p v-if="copied" class="account-hint">{{ copied }}</p>
-          <p class="account-hint">用拥有 Minecraft Java 版的那个微软账号登录，并同意 Xbox Live 权限。</p>
+          <p class="account-hint">用拥有 Minecraft Java 版的那个微软账号登录，并同意授权。</p>
         </template>
 
         <template v-else>
-          <label class="field-label">Application (client) ID</label>
-          <FluentTextBox
-            v-model="settings.microsoftClientId"
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            clearable
-          />
           <p class="account-hint">
-            官方构建已预填 RL 的公开 client id；也可以换成自己的。它是公开标识，不是密码，不要填 client secret。
+            官方登录由 RL 内置，不需要填任何 ID；点一下，去微软页面授权就好。
           </p>
           <div class="account-actions">
             <FluentButton variant="primary" :disabled="!canBegin" @click="beginLogin">
@@ -272,14 +260,12 @@ watch(mode, (value) => {
       <FluentCard class="account-card account-note-card">
         <h2>现在的真实状态</h2>
         <ul>
-          <li>Microsoft → Xbox Live → XSTS 已经验证通过。</li>
-          <li v-if="connected">Minecraft Services 已经放行；所有权校验通过。</li>
-          <li v-else-if="microsoftBlocked">
-            Minecraft Services 仍然返回 403，等 Mojang 的 AppID 白名单。
-          </li>
-          <li v-else>登录后会校验游戏所有权；白名单状态会在登录时如实显示。</li>
-          <li>官方模式会校验游戏所有权；没有所有权就不会放行。</li>
-          <li>人家不会借用 PCL2 / Prism 的 client id。</li>
+          <li>登录验证已经通过前面的步骤。</li>
+          <li v-if="connected">官方登录已经放行；所有权校验通过。</li>
+          <li v-else-if="microsoftBlocked">官方登录还在等 Mojang 放行。</li>
+          <li v-else>登录后会确认你拥有游戏；状态会如实显示。</li>
+          <li>官方模式会确认游戏所有权；没有所有权就不会放行。</li>
+          <li>人家不会借用别家的登录身份。</li>
         </ul>
       </FluentCard>
     </div>
@@ -290,7 +276,7 @@ watch(mode, (value) => {
           <span class="account-icon"><FluentIcon icon="globe-20-regular" :width="20" /></span>
           <div>
             <h2>第三方认证</h2>
-            <p>通过 authlib-injector 连接兼容的认证服务器。</p>
+            <p>连接兼容的第三方认证服务器。</p>
           </div>
           <span class="rl-chip">接入中</span>
         </div>
@@ -311,7 +297,7 @@ watch(mode, (value) => {
           <FluentButton variant="secondary" size="sm" @click="pickAgent">选择文件</FluentButton>
         </div>
         <p class="account-hint">
-          启动器不内置、不分发 agent jar；需要伙伴自己提供。启动时会把 `-javaagent` 交给 JVM，不会改写服务器。
+          需要伙伴自己提供认证文件；启动器不内置、不分发，也不会改写服务器。
         </p>
         <FluentInfoBar
           v-if="pickError"

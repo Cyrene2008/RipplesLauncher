@@ -73,15 +73,15 @@ export const useAccountStore = defineStore('account', () => {
 
   let restorePromise: Promise<void> | null = null
 
-  function restore(clientId: string): Promise<void> {
-    if (!isTauri() || !clientId.trim()) return Promise.resolve()
+  function restore(): Promise<void> {
+    if (!isTauri()) return Promise.resolve()
     if (restorePromise) return restorePromise
     restoring.value = true
     error.value = ''
     message.value = '正在接上之前的会话……'
     restorePromise = (async () => {
       try {
-        state.value = await bridge.restoreMicrosoftLogin(clientId)
+        state.value = await bridge.restoreMicrosoftLogin()
         message.value = state.value.connected ? '之前的会话已经接上了。' : ''
       } catch (caught) {
         error.value = caught instanceof Error ? caught.message : String(caught)
@@ -93,13 +93,13 @@ export const useAccountStore = defineStore('account', () => {
     return restorePromise
   }
 
-  async function begin(clientId: string): Promise<void> {
+  async function begin(): Promise<void> {
     error.value = ''
     message.value = ''
     device.value = null
     stopPolling()
     try {
-      const result = await bridge.beginMicrosoftLogin(clientId.trim())
+      const result = await bridge.beginMicrosoftLogin()
       device.value = result
       pollInterval = Math.max(5, result.interval)
       polling.value = true

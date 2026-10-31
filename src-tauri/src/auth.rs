@@ -18,6 +18,9 @@ const MINECRAFT_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft
 const SCOPE: &str = "XboxLive.signin offline_access";
 const KEYRING_SERVICE: &str = "RipplesLauncher";
 const KEYRING_USER: &str = "microsoft-refresh-token";
+// Public client id of the official RipplesLauncher app. It is not a secret,
+// and it is intentionally not exposed in the UI or editable by users.
+const MICROSOFT_CLIENT_ID: &str = "f37f822c-34e4-4564-87f8-510ecb0c5dd7";
 
 #[derive(Default, Clone)]
 pub struct AuthRegistry {
@@ -85,20 +88,10 @@ pub struct LaunchCredentials {
     pub xuid: String,
 }
 
-pub async fn begin_login(
-    registry: &AuthRegistry,
-    client_id: &str,
-) -> Result<DeviceCodePublic, String> {
-    let client_id = client_id.trim();
-    if !looks_like_guid(client_id) {
-        return Err(
-            "这把钥匙的形状不太对……应该是 Entra 里的 Application (client) ID。".to_string(),
-        );
-    }
-
+pub async fn begin_login(registry: &AuthRegistry) -> Result<DeviceCodePublic, String> {
     let response = reqwest::Client::new()
         .post(DEVICE_CODE_URL)
-        .form(&[("client_id", client_id), ("scope", SCOPE)])
+        .form(&[("client_id", MICROSOFT_CLIENT_ID), ("scope", SCOPE)])
         .send()
         .await
         .map_err(|error| format!("人家没能连上微软的门……{error}"))?;
@@ -146,7 +139,7 @@ pub async fn begin_login(
 
     let session_id = Uuid::new_v4().to_string();
     let pending = PendingLogin {
-        client_id: client_id.to_string(),
+        client_id: MICROSOFT_CLIENT_ID.to_string(),
         device_code: device_code.to_string(),
         interval,
         expires_at: Instant::now() + Duration::from_secs(expires_in),
@@ -318,23 +311,16 @@ pub fn logout(registry: &AuthRegistry) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn restore_session(
-    registry: &AuthRegistry,
-    client_id: &str,
-) -> Result<AccountState, String> {
+pub async fn restore_session(registry: &AuthRegistry) -> Result<AccountState, String> {
     let Some(refresh_token) = load_refresh_token() else {
         return Ok(account_state(registry));
     };
-    let client_id = client_id.trim();
-    if !looks_like_guid(client_id) {
-        return Err("恢复会话需要正确的 Application (client) ID……".to_string());
-    }
 
     let response = reqwest::Client::new()
         .post(TOKEN_URL)
         .form(&[
             ("grant_type", "refresh_token"),
-            ("client_id", client_id),
+            ("client_id", MICROSOFT_CLIENT_ID),
             ("refresh_token", refresh_token.as_str()),
             ("scope", SCOPE),
         ])
@@ -487,7 +473,7 @@ async fn minecraft_login(uhs: &str, xsts_token: &str) -> Result<(String, u64), S
         let message = api_message(&value).unwrap_or_default();
         if status == 403 && message.to_lowercase().contains("invalid app registration") {
             return Err(
-                "Mojang 还没有放行这枚 client id……这是 AppID 白名单，不是伙伴的账号出了问题。人家会等审核通过，再把门推开。"
+                "Mojang 还没有放行官方登录……这不是伙伴的账号出了问题。人家会等审核通过，再把门推开。"
                     .to_string(),
             );
         }
@@ -698,23 +684,6 @@ fn remove_pending(registry: &AuthRegistry, session_id: &str) {
     }
 }
 
-fn looks_like_guid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 36 {
-        return false;
-    }
-    for (index, byte) in bytes.iter().enumerate() {
-        if matches!(index, 8 | 13 | 18 | 23) {
-            if *byte != b'-' {
-                return false;
-            }
-        } else if !byte.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    true
-}
-
 fn format_uuid(value: &str) -> String {
     if value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         format!(
@@ -782,13 +751,6 @@ fn clear_account_profile() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn validates_guid_shape() {
-        assert!(looks_like_guid("12345678-1234-1234-1234-123456789abc"));
-        assert!(!looks_like_guid("not-a-guid"));
-        assert!(!looks_like_guid("12345678123412341234123456789abc"));
-    }
 
     #[test]
     fn formats_minecraft_uuid() {

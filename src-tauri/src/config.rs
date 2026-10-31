@@ -39,8 +39,6 @@ pub struct AppSettings {
     pub offline_username: String,
     #[serde(default = "default_account_mode")]
     pub account_mode: String,
-    #[serde(default = "default_microsoft_client_id")]
-    pub microsoft_client_id: String,
     #[serde(default)]
     pub authlib_server_url: String,
     #[serde(default)]
@@ -88,7 +86,6 @@ impl Default for AppSettings {
             show_advanced: false,
             offline_username: default_username(),
             account_mode: default_account_mode(),
-            microsoft_client_id: default_microsoft_client_id(),
             authlib_server_url: String::new(),
             authlib_agent_path: String::new(),
             background_image: String::new(),
@@ -139,11 +136,7 @@ fn default_username() -> String {
 fn default_account_mode() -> String {
     "offline".to_string()
 }
-fn default_microsoft_client_id() -> String {
-    // Public client id of the official RipplesLauncher Entra app.
-    // Forks should replace it with their own app registration.
-    "f37f822c-34e4-4564-87f8-510ecb0c5dd7".to_string()
-}
+
 fn default_background_opacity() -> u32 {
     70
 }

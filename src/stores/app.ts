@@ -197,7 +197,7 @@ export const useAppStore = defineStore('app', () => {
 
       if (settings.accountMode === 'microsoft') {
         if (!account.state.connected) {
-          await account.restore(settings.microsoftClientId)
+          await account.restore()
         }
         if (!account.state.connected) {
           launchState.value = 'error'

@@ -1,0 +1,249 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { FluentIcon } from 'vue-fluent-widgets'
+import { useAccountStore } from '@/stores/account'
+import { useTasksStore } from '@/stores/tasks'
+
+const route = useRoute()
+const router = useRouter()
+const tasks = useTasksStore()
+const account = useAccountStore()
+
+const items = [
+  { id: 'launch', label: '启动', icon: 'play-20-regular', to: '/' },
+  { id: 'download', label: '下载', icon: 'arrow-download-20-regular', to: '/download' },
+  { id: 'settings', label: '设置', icon: 'settings-20-regular', to: '/settings' },
+  { id: 'more', label: '更多', icon: 'apps-20-regular', to: '/more' },
+]
+
+const active = computed(() => {
+  const meta = String(route.meta.top || '')
+  if (meta) return meta
+  if (route.path.startsWith('/download')) return 'download'
+  if (route.path.startsWith('/settings')) return 'settings'
+  if (route.path.startsWith('/more') || route.path.startsWith('/about')) return 'more'
+  return 'launch'
+})
+
+const profile = computed(() => account.state.account)
+const accountName = computed(() => profile.value?.name || '账号')
+const accountInitial = computed(() =>
+  (profile.value?.name || 'R').slice(0, 1).toUpperCase(),
+)
+const skinUrl = computed(() => profile.value?.skinUrl || '')
+
+function go(path: string): void {
+  if (route.path !== path) void router.push(path)
+}
+</script>
+
+<template>
+  <nav class="top-pivot" aria-label="主导航">
+    <div class="pivot-links">
+      <button
+        v-for="item in items"
+        :key="item.id"
+        type="button"
+        class="pivot-link"
+        :class="{ active: active === item.id }"
+        :aria-current="active === item.id ? 'page' : undefined"
+        @click="go(item.to)"
+      >
+        <FluentIcon :icon="item.icon" :width="16" />
+        <span>{{ item.label }}</span>
+      </button>
+    </div>
+
+    <div class="pivot-actions">
+      <button type="button" class="pivot-action" title="世界" @click="go('/instances')">
+        <FluentIcon icon="apps-list-20-regular" :width="15" />
+        <span class="action-label">世界</span>
+      </button>
+      <button type="button" class="pivot-action" title="任务" @click="go('/tasks')">
+        <FluentIcon icon="task-list-20-regular" :width="15" />
+        <span class="action-label">任务</span>
+        <span v-if="tasks.activeCount" class="action-badge">{{ tasks.activeCount }}</span>
+      </button>
+      <button
+        type="button"
+        class="pivot-action account"
+        :class="{ connected: account.state.connected }"
+        title="账号"
+        @click="go('/account')"
+      >
+        <span class="account-avatar">
+          <img v-if="skinUrl" :src="skinUrl" alt="" />
+          <span v-else>{{ accountInitial }}</span>
+        </span>
+        <span class="action-label">{{ accountName }}</span>
+      </button>
+    </div>
+  </nav>
+</template>
+
+<style scoped>
+.top-pivot {
+  position: relative;
+  z-index: 15;
+  flex: 0 0 46px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card-solid) 64%, var(--bg-base));
+  backdrop-filter: blur(22px);
+  user-select: none;
+}
+
+.pivot-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+
+.pivot-link {
+  position: relative;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.pivot-link:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pivot-link.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.pivot-link.active::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #c9a7ff));
+}
+
+.pivot-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pivot-action {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.pivot-action:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pivot-action.account {
+  margin-left: 2px;
+  padding: 0 8px 0 4px;
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.pivot-action.account.connected {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--accent);
+}
+
+.account-avatar {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 7px;
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 42%, #ffd4e8));
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.action-badge {
+  min-width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .action-label {
+    display: none;
+  }
+
+  .pivot-action {
+    padding: 0 6px;
+  }
+
+  .pivot-action.account {
+    padding: 0 6px 0 4px;
+  }
+}
+
+@media (max-width: 640px) {
+  .top-pivot {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .pivot-link {
+    padding: 0 9px;
+    gap: 5px;
+  }
+
+  .pivot-link span {
+    display: none;
+  }
+}
+</style>

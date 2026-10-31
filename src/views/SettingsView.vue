@@ -13,6 +13,7 @@ import {
   FluentTextBox,
   FluentToggleSwitch,
 } from 'vue-fluent-widgets'
+import SideDock from '@/components/SideDock.vue'
 import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
@@ -24,6 +25,20 @@ const settings = useSettingsStore()
 const resetDone = ref(false)
 const newFolder = ref('')
 const mediaNotice = ref('')
+const settingsSection = ref('appearance')
+
+const settingsSections = [
+  { id: 'appearance', label: '外观', icon: 'color-20-regular' },
+  { id: 'media', label: '世界与声音', icon: 'image-20-regular' },
+  { id: 'keys', label: '账号与钥匙', icon: 'key-20-regular' },
+  { id: 'name', label: '你的名字', icon: 'person-20-regular' },
+  { id: 'other', label: '其他', icon: 'settings-20-regular' },
+]
+
+function scrollToSection(id: string): void {
+  const target = document.getElementById(`settings-${id}`)
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 const theme = computed({
   get: () => settings.theme,
@@ -154,7 +169,14 @@ function findJava(): void {
 </script>
 
 <template>
-  <div class="page page-narrow">
+  <div class="settings-shell">
+    <SideDock
+      v-model="settingsSection"
+      title="设置"
+      :items="settingsSections"
+      @update:modelValue="scrollToSection"
+    />
+    <div class="settings-content page page-narrow">
     <div class="page-heading">
       <div>
         <h1>习惯</h1>
@@ -187,7 +209,7 @@ function findJava(): void {
       @close="mediaNotice = ''"
     />
 
-    <div class="section-title">光的形状</div>
+    <div id="settings-appearance" class="section-title">光的形状</div>
 
     <div class="settings-grid">
       <FluentSettingsCard
@@ -238,7 +260,7 @@ function findJava(): void {
       <FluentSelect v-model="material" :options="materialOptions" />
     </FluentSettingsCard>
 
-    <div class="section-title">世界的样子与声音</div>
+    <div id="settings-media" class="section-title">世界的样子与声音</div>
 
     <FluentSettingsCard
       title="背景图"
@@ -320,7 +342,7 @@ function findJava(): void {
       </div>
     </FluentSettingsCard>
 
-    <div class="section-title">门的钥匙</div>
+    <div id="settings-keys" class="section-title">门的钥匙</div>
 
     <div class="settings-grid">
       <FluentSettingsCard
@@ -397,7 +419,7 @@ function findJava(): void {
       </div>
     </FluentSettingsCard>
 
-    <div class="section-title">你的名字</div>
+    <div id="settings-name" class="section-title">你的名字</div>
 
     <FluentSettingsCard
       title="离线时，你想被怎样称呼？"
@@ -412,7 +434,7 @@ function findJava(): void {
       />
     </FluentSettingsCard>
 
-    <div class="section-title">涟漪自己的小习惯</div>
+    <div id="settings-other" class="section-title">涟漪自己的小习惯</div>
 
     <div class="settings-grid">
       <FluentSettingsCard
@@ -463,10 +485,21 @@ function findJava(): void {
       <FluentIcon icon="info-20-regular" :width="15" />
       伙伴做的每个选择都会被记在这台电脑上；人家不会把它们带走，也不会拿它们去换别的东西。
     </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.settings-shell {
+  display: flex;
+  min-height: 100%;
+}
+
+.settings-content {
+  flex: 1;
+  min-width: 0;
+}
+
 .settings-alert {
   margin-bottom: 14px;
 }

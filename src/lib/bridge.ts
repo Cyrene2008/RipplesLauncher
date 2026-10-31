@@ -90,10 +90,10 @@ export const bridge = {
     )
   },
 
-  beginMicrosoftLogin(clientId: string): Promise<DeviceCode> {
+  beginMicrosoftLogin(): Promise<DeviceCode> {
     return call(
       'begin_microsoft_login',
-      { clientId },
+      undefined,
       async () => {
         await wait(300)
         return {
@@ -123,16 +123,12 @@ export const bridge = {
     )
   },
 
-  restoreMicrosoftLogin(clientId: string): Promise<AccountState> {
-    return call(
-      'restore_microsoft_login',
-      { clientId },
-      () => ({
-        connected: false,
-        account: null,
-        expiresIn: 0,
-      }),
-    )
+  restoreMicrosoftLogin(): Promise<AccountState> {
+    return call('restore_microsoft_login', undefined, () => ({
+      connected: false,
+      account: null,
+      expiresIn: 0,
+    }))
   },
 
   getAccountState(): Promise<AccountState> {

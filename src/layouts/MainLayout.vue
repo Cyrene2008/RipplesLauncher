@@ -2,16 +2,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import { convertFileSrc } from '@tauri-apps/api/core'
-import { FluentIcon, FluentNavigationView } from 'vue-fluent-widgets'
+import { FluentIcon } from 'vue-fluent-widgets'
 import AppTitleBar from '@/components/AppTitleBar.vue'
+import TopPivot from '@/components/TopPivot.vue'
 import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
-import { useTasksStore } from '@/stores/tasks'
 
 const app = useAppStore()
 const settings = useSettingsStore()
-const tasks = useTasksStore()
 const audioEl = ref<HTMLAudioElement | null>(null)
 const musicPlaying = ref(false)
 
@@ -78,30 +77,6 @@ watch(
   },
 )
 
-const baseMenuItems = [
-  { id: 'home', label: '首页', icon: 'home-20-regular', to: '/' },
-  { id: 'instances', label: '世界', icon: 'apps-list-20-regular', to: '/instances' },
-  { id: 'tasks', label: '任务', icon: 'task-list-20-regular', to: '/tasks' },
-  { id: 'divider-1', type: 'separator' },
-  { id: 'workspace-header', type: 'header', label: '只属于你的地方' },
-  { id: 'account', label: '账号', icon: 'person-20-regular', to: '/account' },
-  { id: 'logs', label: '心跳', icon: 'document-text-20-regular', to: '/logs' },
-  { id: 'settings', label: '习惯', icon: 'settings-20-regular', to: '/settings' },
-  { id: 'divider-2', type: 'separator' },
-  { id: 'about', label: '关于人家', icon: 'info-20-regular', to: '/about' },
-]
-
-const menuItems = computed(() =>
-  baseMenuItems.map((item) =>
-    item.id === 'tasks'
-      ? {
-          ...item,
-          badge: tasks.activeCount ? String(tasks.activeCount) : undefined,
-        }
-      : item,
-  ),
-)
-
 const statusLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在替你整理行囊……'
   if (app.launchState === 'launching') return '门正在轻轻打开……'
@@ -125,31 +100,14 @@ const statusLabel = computed(() => {
       @pause="musicPlaying = false"
     />
     <AppTitleBar />
+    <TopPivot />
 
     <div class="app-body">
-      <FluentNavigationView
-        :menu-items="menuItems"
-        pane-title="涟漪启动器"
-        :show-toggle-button="false"
-        :compact-mode="false"
-      >
-        <RouterView v-slot="{ Component }">
-          <Transition name="page-forward" mode="out-in">
-            <component :is="Component" />
-          </Transition>
-        </RouterView>
-
-        <template #footer>
-          <div class="pane-status">
-            <span class="status-orb" :class="{ active: app.launchState === 'running' }" />
-            <div class="pane-status-copy">
-              <span class="pane-status-title">{{ app.javaSummary }}</span>
-              <span class="pane-status-sub">{{ app.instances.length }} 个本地世界</span>
-            </div>
-            <FluentIcon icon="checkmark-circle-20-regular" :width="18" class="pane-status-icon" />
-          </div>
-        </template>
-      </FluentNavigationView>
+      <RouterView v-slot="{ Component }">
+        <Transition name="page-forward" mode="out-in">
+          <component :is="Component" />
+        </Transition>
+      </RouterView>
     </div>
 
     <footer class="app-statusbar">
@@ -238,81 +196,7 @@ const statusLabel = computed(() => {
 .app-body {
   flex: 1;
   min-height: 0;
-  display: flex;
-}
-
-.app-body :deep(.fluent-navigation-view) {
-  flex: 1;
-  min-height: 0;
-}
-
-.app-body :deep(.navigation-view-pane) {
-  flex-basis: 236px;
-  width: 236px;
-  background: color-mix(in srgb, var(--bg-card-solid) 62%, var(--bg-base));
-  border-right: 1px solid var(--border-subtle);
-}
-
-.app-body :deep(.pane-header) {
-  display: none;
-}
-
-.app-body :deep(.pane-menu) {
-  padding: 16px 0 8px;
-}
-
-.app-body :deep(.menu-item) {
-  height: 40px;
-  margin: 2px 8px;
-  padding: 0 14px;
-  border-radius: 8px;
-  color: var(--text-secondary);
-  font-size: 13.5px;
-  transition: background 0.16s ease, color 0.16s ease;
-}
-
-.app-body :deep(.menu-item:hover) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.app-body :deep(.menu-item.is-selected) {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  color: var(--accent);
-}
-
-.app-body :deep(.menu-item.is-selected::before) {
-  left: -8px;
-  top: 10px;
-  width: 3px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-
-.app-body :deep(.menu-item-label) {
-  font-weight: 500;
-}
-
-.app-body :deep(.menu-header) {
-  padding: 14px 22px 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  color: var(--text-muted);
-  text-transform: none;
-}
-
-.app-body :deep(.menu-separator) {
-  height: 1px;
-  margin: 8px 16px;
-  background: var(--border-subtle);
-}
-
-.app-body :deep(.navigation-view-content) {
-  min-width: 0;
   overflow: auto;
-  background: transparent;
 }
 
 .app-statusbar {

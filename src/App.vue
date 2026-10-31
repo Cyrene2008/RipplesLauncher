@@ -20,7 +20,7 @@ const { dragging } = useFileDrop()
 onMounted(async () => {
   await settings.hydrate()
   if (settings.accountMode === 'microsoft') {
-    void account.restore(settings.microsoftClientId)
+    void account.restore()
   }
   await app.initialize()
 })

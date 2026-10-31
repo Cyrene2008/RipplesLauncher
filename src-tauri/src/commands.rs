@@ -354,9 +354,8 @@ pub fn cancel_launch(registry: State<'_, LaunchRegistry>, pid: u32) -> Result<()
 #[tauri::command(rename_all = "camelCase")]
 pub async fn begin_microsoft_login(
     registry: State<'_, auth::AuthRegistry>,
-    client_id: String,
 ) -> Result<auth::DeviceCodePublic, String> {
-    auth::begin_login(registry.inner(), &client_id).await
+    auth::begin_login(registry.inner()).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -370,9 +369,8 @@ pub async fn poll_microsoft_login(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn restore_microsoft_login(
     registry: State<'_, auth::AuthRegistry>,
-    client_id: String,
 ) -> Result<auth::AccountState, String> {
-    auth::restore_session(registry.inner(), &client_id).await
+    auth::restore_session(registry.inner()).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
