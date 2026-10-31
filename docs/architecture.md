@@ -236,6 +236,7 @@ cancelLaunch(pid)
 
 - 设置：`%APPDATA%/RipplesLauncher/settings.json`（Rust 读写；原子替换 + 备份；损坏自动回退）。
 - 实例设置：`%APPDATA%/RipplesLauncher/instances.json`（按 `gameDir::id` 保存 Java/内存/JVM/游戏参数）。
+- 实例显示名/收藏/隐藏：`settings.json` 的 `favoriteInstances` / `hiddenInstances` / `instanceAliases`；只影响涟漪里的称呼，不改磁盘文件夹。
 - 浏览器预览：回退到 WebView `localStorage`，key `ripples.settings.v2`。
 - 游戏内容：用户自己的目录，RL 只读/重命名/移入回收站。
 - 日志：用户自己的 `logs`。
@@ -272,7 +273,7 @@ bun run tauri:build
 当前验证结果（26.0.0）：
 
 - `bun run typecheck`：通过。
-- `bun run build`：通过；主包约 242 KB（图标子集优化后）。
+- `bun run build`：通过；主包约 244 KB（图标子集优化后）。
 - `cargo check`：通过。
 - `cargo test`：3 个测试通过（Fabric / Forge 元数据、本地整合包 overrides 导入）。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。

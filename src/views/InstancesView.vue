@@ -36,6 +36,8 @@ const deleteArmedId = ref('')
 const deletingId = ref('')
 const archivePath = ref('')
 const importing = ref(false)
+const renamingId = ref('')
+const renameValue = ref('')
 let disarmTimer: number | undefined
 
 const filterModel = computed({
@@ -233,6 +235,28 @@ function consumeImportQuery(): void {
     archivePath.value = pending
     void router.replace({ query: { ...route.query, import: undefined } })
   }
+}
+
+function startRename(instance: InstanceSummary): void {
+  renamingId.value = instance.id
+  renameValue.value = instance.name
+}
+
+function commitRename(instance: InstanceSummary): void {
+  if (renamingId.value !== instance.id) return
+  const next = renameValue.value.trim()
+  if (next) {
+    settings.instanceAliases[instance.id] = next
+    instance.name = next
+  } else {
+    delete settings.instanceAliases[instance.id]
+    instance.name = instance.id
+  }
+  renamingId.value = ''
+}
+
+function cancelRename(): void {
+  renamingId.value = ''
 }
 
 onMounted(consumeImportQuery)
@@ -457,7 +481,25 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
 
         <div class="instance-main">
           <div class="instance-title-row">
-            <h2>{{ instance.name }}</h2>
+            <input
+              v-if="renamingId === instance.id"
+              v-model="renameValue"
+              class="rename-input"
+              maxlength="80"
+              @click.stop
+              @keyup.enter="commitRename(instance)"
+              @keyup.esc="cancelRename"
+              @blur="commitRename(instance)"
+            />
+            <h2 v-else>{{ instance.name }}</h2>
+            <button
+              class="icon-action title-edit"
+              type="button"
+              title="改显示名（不动文件夹）"
+              @click.stop="startRename(instance)"
+            >
+              <FluentIcon icon="edit-20-regular" :width="14" />
+            </button>
             <span class="rl-chip accent">{{ instance.loader }}</span>
             <span class="rl-chip">Java {{ instance.javaVersion }}+</span>
             <span v-if="!instance.hasAssets" class="rl-chip warn">少了资源索引</span>
@@ -699,6 +741,30 @@ async function doDelete(instance: InstanceSummary): Promise<void> {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.rename-input {
+  width: 190px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-strong));
+  border-radius: 6px;
+  background: var(--bg-card-solid);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+}
+
+.title-edit {
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.title-edit:hover {
+  opacity: 1;
 }
 
 .rl-chip.warn {

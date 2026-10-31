@@ -31,6 +31,7 @@ export interface SettingsState {
   musicLoop: boolean
   favoriteInstances: string[]
   hiddenInstances: string[]
+  instanceAliases: Record<string, string>
   settingsVersion: number
 }
 
@@ -62,6 +63,7 @@ function freshDefaults(): SettingsState {
     musicLoop: true,
     favoriteInstances: [],
     hiddenInstances: [],
+    instanceAliases: {},
     settingsVersion: 1,
   }
 }
@@ -81,6 +83,14 @@ function normalize(value: Partial<SettingsState>): SettingsState {
     gameFolders: Array.isArray(value.gameFolders)
       ? value.gameFolders.filter((item): item is string => typeof item === 'string')
       : [],
+    instanceAliases:
+      value.instanceAliases && typeof value.instanceAliases === 'object'
+        ? Object.fromEntries(
+            Object.entries(value.instanceAliases).filter(
+              (entry): entry is [string, string] => typeof entry[1] === 'string',
+            ),
+          )
+        : {},
   }
 }
 

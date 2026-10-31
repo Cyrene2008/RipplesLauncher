@@ -121,7 +121,11 @@ export const useAppStore = defineStore('app', () => {
       const merged = new Map<string, InstanceSummary>()
       for (const list of lists) {
         for (const item of list) {
-          merged.set(item.versionDir.toLowerCase(), item)
+          const alias = settings.instanceAliases[item.id]
+          merged.set(item.versionDir.toLowerCase(), {
+            ...item,
+            name: alias?.trim() || item.name,
+          })
         }
       }
       const result = [...merged.values()].sort((a, b) => b.lastModified - a.lastModified)

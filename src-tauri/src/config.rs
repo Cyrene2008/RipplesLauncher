@@ -55,6 +55,8 @@ pub struct AppSettings {
     pub favorite_instances: Vec<String>,
     #[serde(default)]
     pub hidden_instances: Vec<String>,
+    #[serde(default)]
+    pub instance_aliases: HashMap<String, String>,
     #[serde(default = "default_settings_version")]
     pub settings_version: u32,
 }
@@ -86,6 +88,7 @@ impl Default for AppSettings {
             music_loop: true,
             favorite_instances: Vec::new(),
             hidden_instances: Vec::new(),
+            instance_aliases: HashMap::new(),
             settings_version: default_settings_version(),
         }
     }
