@@ -122,6 +122,7 @@ cancelLaunch(pid)
 | `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许选中 gameDir 下的 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
 | `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
 | `read_log_tail` | 读取 `logs/latest.log` 或最新 `.log` 的最后 512 KB | 只读 |
+| `read_latest_crash_report` | 读取最新 `crash-reports/*.txt`，没有则回退 `logs/latest.log` | 只读 |
 | `reveal_path` | 在文件管理器中打开路径 | 路径必须存在 |
 | `open_url` | 打开 http/https 链接 | 拒绝其他 scheme |
 | `launch_instance` | 组装并启动本地 Java 进程；登记 PID，后台等待退出并发出 `launch-exit` 事件 | 只读本地文件 + 启动进程；不下载 |
@@ -185,6 +186,12 @@ cancelLaunch(pid)
 - 旧版 `minecraftArguments` 只做空白切分，未处理引号。
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。
+
+### 3.6 崩溃报告
+
+- `read_latest_crash_report(game_dir)`：优先最新的 `crash-reports/*.txt`/`.log`；没有崩溃报告时回退 `logs/latest.log`。
+- 只读最后 512 KB / 最多 800 行；前端用 `src/lib/log-analysis.ts` 的本地规则给出线索。
+- 不解析/执行报告里的代码，不自动删除或修改文件。
 - 旧版 `minecraftArguments` 只做空白切分，未处理引号。
 - `os.version` 规则未实现，少数库可能选错。
 - 自定义命令/启动前命令不提供。

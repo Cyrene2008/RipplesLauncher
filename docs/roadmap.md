@@ -103,9 +103,10 @@
 
 ### 2.2 崩溃分析
 
-- [ ] 收集 `crash-reports`、`latest.log`、`debug.log`、启动器捕获输出。
-- [ ] 本地规则库：Java 版本、内存、OpenGL/驱动、重复 Mod、缺失依赖、Mixin、Forge 错误屏、配置损坏、ID 上限等。
-- [ ] 堆栈关键词 → 本地 Mod 文件映射（基于元数据，不依赖远程 hash）。
+- [x] 崩溃报告读取：最新 `crash-reports` 或 `logs/latest.log`。
+- [x] 本地规则库：Java 版本、内存、OpenGL/驱动、重复 Mod、缺失依赖、Mixin 等基础签名。
+- [ ] `debug.log`、启动器捕获输出与完整堆栈收集。
+- [ ] 堆栈关键词 → 本地 Mod 文件映射。
 - [ ] 解释 + 建议 + 脱敏导出 zip。
 - [ ] 不自动删除/修改用户文件。
 

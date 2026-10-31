@@ -12,7 +12,7 @@ import {
 import { bridge } from '@/lib/bridge'
 import { analyzeLog } from '@/lib/log-analysis'
 import { useAppStore } from '@/stores/app'
-import type { LogTail } from '@/types'
+import type { CrashReport, LogTail } from '@/types'
 
 const app = useAppStore()
 
@@ -20,6 +20,9 @@ const selectedId = ref('')
 const log = ref<LogTail | null>(null)
 const loading = ref(false)
 const error = ref('')
+const crashReport = ref<CrashReport | null>(null)
+const crashLoading = ref(false)
+const crashError = ref('')
 const autoRefresh = ref(true)
 const copied = ref(false)
 let timer: number | undefined
@@ -37,6 +40,9 @@ const selectedInstance = computed(
 
 const logLineCount = computed(() => log.value?.lines.length ?? 0)
 const findings = computed(() => (log.value ? analyzeLog(log.value.lines) : []))
+const crashFindings = computed(() =>
+  crashReport.value ? analyzeLog(crashReport.value.lines) : [],
+)
 
 async function load(): Promise<void> {
   if (!selectedInstance.value) {
@@ -71,6 +77,8 @@ function syncTimer(): void {
 }
 
 watch([selectedId, autoRefresh], () => {
+  crashReport.value = null
+  crashError.value = ''
   void load()
   syncTimer()
 })
@@ -116,6 +124,25 @@ async function copyLog(): Promise<void> {
     error.value = '人家想把这页抄下来，可是剪贴板没有接住……'
   }
 }
+
+async function loadCrashReport(): Promise<void> {
+  if (!selectedInstance.value || crashLoading.value) return
+  crashLoading.value = true
+  crashError.value = ''
+  try {
+    const report = await bridge.readLatestCrashReport(selectedInstance.value.gameDir)
+    if (!report) {
+      crashReport.value = null
+      crashError.value = '人家没有找到崩溃报告……也许这次世界没有跌倒得那么重。'
+      return
+    }
+    crashReport.value = report
+  } catch (reason) {
+    crashError.value = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    crashLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -129,6 +156,10 @@ async function copyLog(): Promise<void> {
         <FluentButton variant="secondary" @click="reveal">
           <FluentIcon icon="folder-20-regular" :width="16" />
           去看看
+        </FluentButton>
+        <FluentButton variant="secondary" :disabled="crashLoading" @click="loadCrashReport">
+          <FluentIcon icon="warning-20-regular" :width="16" />
+          {{ crashLoading ? '正在读……' : '看看崩溃报告' }}
         </FluentButton>
         <FluentButton variant="primary" @click="load">
           <FluentIcon icon="arrow-clockwise-20-regular" :width="16" />
@@ -144,6 +175,16 @@ async function copyLog(): Promise<void> {
       :message="error"
       :closable="false"
       class="log-alert"
+    />
+
+    <FluentInfoBar
+      v-if="crashError"
+      severity="info"
+      title="人家没有找到那份报告"
+      :message="crashError"
+      :closable="true"
+      class="log-alert"
+      @close="crashError = ''"
     />
 
     <FluentCard class="log-controls">
@@ -198,6 +239,48 @@ async function copyLog(): Promise<void> {
             : '先去「世界」页找一个世界，好吗？'
         "
       />
+    </FluentCard>
+
+    <FluentCard v-if="crashReport" class="crash-card">
+      <div class="crash-head">
+        <div class="crash-title">
+          <FluentIcon icon="warning-20-regular" :width="17" />
+          最新崩溃报告
+        </div>
+        <span class="rl-chip">
+          {{ crashReport.kind === 'crash-report' ? '崩溃报告' : 'latest.log' }}
+        </span>
+      </div>
+      <div class="crash-path rl-mono">{{ crashReport.path }}</div>
+      <div class="crash-actions">
+        <FluentButton variant="subtle" size="sm" @click="bridge.revealPath(crashReport.path)">
+          <FluentIcon icon="folder-20-regular" :width="14" />
+          去看看
+        </FluentButton>
+      </div>
+      <pre v-if="crashReport.lines.length" class="crash-viewer"><code>{{ crashReport.lines.slice(-160).join('\n') }}</code></pre>
+      <div v-if="crashFindings.length" class="crash-findings">
+        <div class="finding-list">
+          <div
+            v-for="finding in crashFindings"
+            :key="`crash-${finding.id}`"
+            class="finding-item"
+            :class="finding.severity"
+          >
+            <div class="finding-icon">
+              <FluentIcon
+                :icon="finding.severity === 'error' ? 'dismiss-circle-20-regular' : 'warning-20-regular'"
+                :width="16"
+              />
+            </div>
+            <div class="finding-copy">
+              <div class="finding-title-text">{{ finding.title }}</div>
+              <div class="finding-detail">{{ finding.detail }}</div>
+              <div class="finding-suggestion">{{ finding.suggestion }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </FluentCard>
 
     <FluentCard v-if="findings.length" class="finding-card">
@@ -350,6 +433,62 @@ async function copyLog(): Promise<void> {
 .log-empty-card {
   margin-top: 14px;
   padding: 18px;
+}
+
+.crash-card {
+  margin-top: 14px;
+  padding: 16px 18px;
+}
+
+.crash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.crash-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.crash-path {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crash-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.crash-viewer {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-code);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.crash-findings {
+  margin-top: 12px;
 }
 
 .finding-card {

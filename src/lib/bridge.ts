@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AppInfo,
+  CrashReport,
   InstanceSettings,
   InstanceSummary,
   JavaInfo,
@@ -116,6 +117,10 @@ export const bridge = {
         }
       },
     )
+  },
+
+  readLatestCrashReport(gameDir: string): Promise<CrashReport | null> {
+    return call('read_latest_crash_report', { gameDir }, () => null)
   },
 
   revealPath(path: string): Promise<void> {    return call('reveal_path', { path }, () => undefined)

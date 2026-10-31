@@ -3,8 +3,8 @@ use crate::instance;
 use crate::java;
 use crate::launch;
 use crate::model::{
-    AppInfo, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult, LaunchStage,
-    LogTail, ModIssue, ResourceEntry,
+    AppInfo, CrashReport, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult,
+    LaunchStage, LogTail, ModIssue, ResourceEntry,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -111,6 +111,11 @@ pub fn analyze_mods(game_dir: String) -> Result<Vec<ModIssue>, String> {
 #[tauri::command(rename_all = "camelCase")]
 pub fn read_log_tail(game_dir: String, max_lines: Option<usize>) -> Result<LogTail, String> {
     instance::read_log_tail(&game_dir, max_lines.unwrap_or(240))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn read_latest_crash_report(game_dir: String) -> Result<Option<CrashReport>, String> {
+    instance::read_latest_crash_report(&game_dir)
 }
 
 #[tauri::command(rename_all = "camelCase")]

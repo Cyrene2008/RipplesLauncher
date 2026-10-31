@@ -69,6 +69,13 @@ export interface LogTail {
   truncated: boolean
 }
 
+export interface CrashReport {
+  path: string
+  kind: string
+  lines: string[]
+  truncated: boolean
+}
+
 export interface LaunchResult {
   pid: number
   command: string

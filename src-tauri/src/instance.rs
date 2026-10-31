@@ -1,4 +1,4 @@
-use crate::model::{InstanceSummary, LogTail, ModIssue, ResourceEntry};
+use crate::model::{CrashReport, InstanceSummary, LogTail, ModIssue, ResourceEntry};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -1007,7 +1007,59 @@ pub fn read_log_tail(game_dir: &str, max_lines: usize) -> Result<LogTail, String
             .ok_or_else(|| "这一页还是空的……人家还没有找到 latest.log。".to_string())?
     };
 
-    let mut file = File::open(&path).map_err(|error| error.to_string())?;
+    let (lines, truncated) = read_text_tail(&path, max_lines)?;
+    Ok(LogTail {
+        path: path.to_string_lossy().to_string(),
+        lines,
+        truncated,
+    })
+}
+
+pub fn read_latest_crash_report(game_dir: &str) -> Result<Option<CrashReport>, String> {
+    let game_dir = PathBuf::from(game_dir);
+    let crash_dir = game_dir.join("crash-reports");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&crash_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+                .to_lowercase();
+            if extension == "txt" || extension == "log" {
+                candidates.push(path);
+            }
+        }
+    }
+
+    let latest_log = game_dir.join("logs").join("latest.log");
+    let (path, kind) = if let Some(path) = candidates.into_iter().max_by_key(|path| {
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+    }) {
+        (path, "crash-report".to_string())
+    } else if latest_log.is_file() {
+        (latest_log, "log".to_string())
+    } else {
+        return Ok(None);
+    };
+
+    let (lines, truncated) = read_text_tail(&path, 800)?;
+    Ok(Some(CrashReport {
+        path: path.to_string_lossy().to_string(),
+        kind,
+        lines,
+        truncated,
+    }))
+}
+
+fn read_text_tail(path: &Path, max_lines: usize) -> Result<(Vec<String>, bool), String> {
+    let mut file = File::open(path).map_err(|error| error.to_string())?;
     let length = file.metadata().map_err(|error| error.to_string())?.len();
     let read_limit = 512 * 1024;
     let start = length.saturating_sub(read_limit);
@@ -1034,11 +1086,7 @@ pub fn read_log_tail(game_dir: &str, max_lines: usize) -> Result<LogTail, String
         truncated = true;
     }
 
-    Ok(LogTail {
-        path: path.to_string_lossy().to_string(),
-        lines,
-        truncated,
-    })
+    Ok((lines, truncated))
 }
 
 fn newest_log(logs_dir: &Path) -> Option<PathBuf> {

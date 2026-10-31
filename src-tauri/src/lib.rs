@@ -22,6 +22,7 @@ pub fn run() {
             commands::delete_instance,
             commands::analyze_mods,
             commands::read_log_tail,
+            commands::read_latest_crash_report,
             commands::reveal_path,
             commands::open_url,
             commands::launch_instance,
