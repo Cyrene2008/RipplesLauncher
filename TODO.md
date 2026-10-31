@@ -57,9 +57,18 @@
   - promotions_slim + installer jar + `--installClient`。
   - [ ] 真实安装 Forge 并启动验证。
 
-- [ ] **NeoForge 加载器安装**
+- [x] **NeoForge 加载器安装**
   - maven metadata + installer jar。
-  - OptiFine：无官方 API，改为手动选择本地安装包。
+  - [ ] 真实安装 NeoForge 并启动验证。
+  - OptiFine：无官方 API，保留手动选择本地安装包的说明。
+
+- [x] **Mod 图标与依赖误报**
+  - 从 Fabric icon / Forge logoFile / 常见路径读取图标并缓存。
+  - 识别 jar-in-jar 与 provides，修“前置缺失”误报。
+  - [x] 本地 CREATE：47 Mod 图标/依赖分析已通过。
+
+- [x] **上次启动时间**
+  - 改为读取 logs 最新日志时间；没有日志显示“还没有启动记录”。
 
 ## P2 · 界面与交互
 
