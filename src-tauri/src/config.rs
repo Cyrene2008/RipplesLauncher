@@ -37,6 +37,14 @@ pub struct AppSettings {
     pub show_advanced: bool,
     #[serde(default = "default_username")]
     pub offline_username: String,
+    #[serde(default = "default_account_mode")]
+    pub account_mode: String,
+    #[serde(default)]
+    pub microsoft_client_id: String,
+    #[serde(default)]
+    pub authlib_server_url: String,
+    #[serde(default)]
+    pub authlib_agent_path: String,
     #[serde(default)]
     pub background_image: String,
     #[serde(default = "default_background_opacity")]
@@ -79,6 +87,10 @@ impl Default for AppSettings {
             check_updates_on_start: true,
             show_advanced: false,
             offline_username: default_username(),
+            account_mode: default_account_mode(),
+            microsoft_client_id: String::new(),
+            authlib_server_url: String::new(),
+            authlib_agent_path: String::new(),
             background_image: String::new(),
             background_opacity: default_background_opacity(),
             background_blur: 0,
@@ -123,6 +135,9 @@ fn default_true() -> bool {
 }
 fn default_username() -> String {
     "Ripple".to_string()
+}
+fn default_account_mode() -> String {
+    "offline".to_string()
 }
 fn default_background_opacity() -> u32 {
     70

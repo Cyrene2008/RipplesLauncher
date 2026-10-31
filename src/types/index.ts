@@ -115,3 +115,33 @@ export interface AppNotice {
   title: string
   message: string
 }
+
+export interface AccountProfile {
+  name: string
+  uuid: string
+  skinUrl: string
+  skinVariant: string
+  xuid: string
+  mode: string
+}
+
+export interface AccountState {
+  connected: boolean
+  account: AccountProfile | null
+  expiresIn: number
+}
+
+export interface DeviceCode {
+  sessionId: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+  message: string
+}
+
+export interface LoginPoll {
+  status: 'pending' | 'slow_down' | 'success'
+  account: AccountProfile | null
+  message: string
+}

@@ -1,3 +1,4 @@
+mod auth;
 mod commands;
 mod config;
 mod instance;
@@ -9,6 +10,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::LaunchRegistry::default())
+        .manage(auth::AuthRegistry::default())
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
@@ -32,6 +34,10 @@ pub fn run() {
             commands::open_url,
             commands::launch_instance,
             commands::cancel_launch,
+            commands::begin_microsoft_login,
+            commands::poll_microsoft_login,
+            commands::account_state,
+            commands::logout_account,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RipplesLauncher");

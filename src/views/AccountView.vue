@@ -1,0 +1,562 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { open } from '@tauri-apps/plugin-dialog'
+import {
+  FluentButton,
+  FluentCard,
+  FluentIcon,
+  FluentInfoBar,
+  FluentSegmented,
+  FluentTextBox,
+} from 'vue-fluent-widgets'
+import { bridge, isTauri } from '@/lib/bridge'
+import { useAccountStore } from '@/stores/account'
+import { useSettingsStore } from '@/stores/settings'
+import type { AccountMode } from '@/stores/settings'
+
+const account = useAccountStore()
+const settings = useSettingsStore()
+const copied = ref('')
+const pickError = ref('')
+
+const mode = computed({
+  get: () => settings.accountMode,
+  set: (value: string) => {
+    settings.accountMode = value as AccountMode
+  },
+})
+
+const modeOptions = [
+  { label: '离线', value: 'offline' },
+  { label: '微软正版', value: 'microsoft' },
+  { label: '第三方', value: 'authlib' },
+]
+
+const profile = computed(() => account.state.account)
+const connected = computed(() => account.state.connected)
+const device = computed(() => account.device)
+const canBegin = computed(
+  () => Boolean(settings.microsoftClientId.trim()) && !account.polling && !account.busy,
+)
+
+const expiresMinutes = computed(() =>
+  device.value ? Math.max(1, Math.ceil(device.value.expiresIn / 60)) : 15,
+)
+
+const initial = computed(() => {
+  const name = profile.value?.name || settings.offlineUsername || 'R'
+  return name.slice(0, 1).toUpperCase()
+})
+
+const sessionLabel = computed(() => {
+  if (connected.value) return `本次会话有效 · 约 ${Math.ceil(account.state.expiresIn / 60)} 分钟`
+  if (profile.value) return '档案还在，但这次会话需要重新登录'
+  return '还没有登录'
+})
+
+async function beginLogin(): Promise<void> {
+  copied.value = ''
+  await account.begin(settings.microsoftClientId)
+}
+
+async function copyCode(): Promise<void> {
+  if (!device.value) return
+  try {
+    await navigator.clipboard.writeText(device.value.userCode)
+    copied.value = '用户码已经放进剪贴板了'
+  } catch {
+    copied.value = '剪贴板没有打开……伙伴手动抄一下吧'
+  }
+}
+
+function openVerification(): void {
+  if (device.value) void bridge.openUrl(device.value.verificationUri)
+}
+
+async function pickAgent(): Promise<void> {
+  pickError.value = ''
+  if (!isTauri()) {
+    pickError.value = '桌面端才会打开文件选择器；预览里可以直接填路径。'
+    return
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'authlib-injector', extensions: ['jar'] }],
+    })
+    if (typeof selected === 'string') {
+      settings.authlibAgentPath = selected
+    }
+  } catch (error) {
+    pickError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+async function logout(): Promise<void> {
+  await account.logout()
+}
+
+onMounted(() => {
+  void account.refresh()
+})
+
+onBeforeUnmount(() => {
+  account.dispose()
+})
+</script>
+
+<template>
+  <div class="page account-page">
+    <header class="account-header">
+      <div>
+        <div class="account-eyebrow">IDENTITY · 三条路</div>
+        <h1>账号</h1>
+        <p>正版、离线、第三方，三条路各自安静地走，不互相替代。</p>
+      </div>
+      <span class="rl-chip" :class="{ accent: connected }">{{ sessionLabel }}</span>
+    </header>
+
+    <FluentInfoBar
+      v-if="account.error"
+      severity="error"
+      title="这一圈没有接稳……"
+      :message="account.error"
+      closable
+      class="account-alert"
+      @close="account.error = ''"
+    />
+    <FluentInfoBar
+      v-else-if="account.message"
+      severity="info"
+      title="人家在等你的回音"
+      :message="account.message"
+      :closable="false"
+      class="account-alert"
+    />
+
+    <FluentCard class="account-mode-card">
+      <div class="account-mode-copy">
+        <div class="account-kicker">这次想走哪条路？</div>
+        <p>选中的路会决定账号；正版和第三方的启动参数还在收尾，目前启动仍走离线档案。</p>
+      </div>
+      <FluentSegmented v-model="mode" :items="modeOptions" />
+    </FluentCard>
+
+    <div v-if="mode === 'offline'" class="account-grid">
+      <FluentCard class="account-card">
+        <div class="account-card-head">
+          <span class="account-icon"><FluentIcon icon="wifi-off-20-regular" :width="20" /></span>
+          <div>
+            <h2>离线档案</h2>
+            <p>不调用 Mojang 的 API，只在本机启动。</p>
+          </div>
+          <span class="rl-chip">可用</span>
+        </div>
+        <FluentTextBox v-model="settings.offlineUsername" placeholder="给自己起一个名字" />
+        <p class="account-hint">这个名字只留在本机，不会飘到服务器上。</p>
+      </FluentCard>
+
+      <FluentCard class="account-card account-note-card">
+        <h2>它不会做什么</h2>
+        <ul>
+          <li>不会伪造正版会话，也不会连接正版验证服务器。</li>
+          <li>不会把离线名字写进别人的账号。</li>
+          <li>不会替你绕过服务器的白名单。</li>
+        </ul>
+      </FluentCard>
+    </div>
+
+    <div v-else-if="mode === 'microsoft'" class="account-grid">
+      <FluentCard class="account-card account-microsoft-card">
+        <div class="account-card-head">
+          <span class="account-icon microsoft"><FluentIcon icon="person-20-regular" :width="20" /></span>
+          <div>
+            <h2>Microsoft 正版</h2>
+            <p>设备码登录 → Xbox Live → XSTS → 校验所有权。</p>
+          </div>
+          <span class="rl-chip warn">等 Mojang 白名单</span>
+        </div>
+
+        <template v-if="profile">
+          <div class="profile-row">
+            <div class="profile-avatar">
+              <img v-if="profile.skinUrl" :src="profile.skinUrl" alt="" />
+              <span v-else>{{ initial }}</span>
+            </div>
+            <div class="profile-copy">
+              <strong>{{ profile.name }}</strong>
+              <span>{{ profile.uuid }}</span>
+            </div>
+            <FluentButton variant="subtle" size="sm" @click="logout">退出</FluentButton>
+          </div>
+          <p class="account-hint">
+            现在是本次会话的令牌；重启启动器后需要重新登录。人家下一步会把令牌放进系统凭据库。
+          </p>
+        </template>
+
+        <template v-else-if="device">
+          <div class="device-code-row">
+            <div>
+              <span class="device-label">在微软页面输入</span>
+              <strong class="device-code">{{ device.userCode }}</strong>
+            </div>
+            <FluentButton variant="secondary" size="sm" @click="copyCode">复制代码</FluentButton>
+          </div>
+          <div class="device-actions">
+            <FluentButton variant="primary" @click="openVerification">
+              <FluentIcon icon="open-20-regular" :width="15" />
+              打开微软登录页
+            </FluentButton>
+            <span class="device-expiry">这枚码约 {{ expiresMinutes }} 分钟内有效</span>
+          </div>
+          <p v-if="copied" class="account-hint">{{ copied }}</p>
+          <p class="account-hint">用拥有 Minecraft Java 版的那个微软账号登录，并同意 Xbox Live 权限。</p>
+        </template>
+
+        <template v-else>
+          <label class="field-label">Application (client) ID</label>
+          <FluentTextBox
+            v-model="settings.microsoftClientId"
+            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            clearable
+          />
+          <p class="account-hint">
+            这是公开标识，不是密码。填 Entra 应用「概述」里的 Application (client) ID；不要填 client secret。
+          </p>
+          <div class="account-actions">
+            <FluentButton variant="primary" :disabled="!canBegin" @click="beginLogin">
+              <FluentIcon icon="person-20-regular" :width="15" />
+              {{ account.polling ? '人家在等微软回音……' : '开始微软登录' }}
+            </FluentButton>
+            <FluentButton
+              v-if="account.polling"
+              variant="subtle"
+              @click="account.cancel()"
+            >
+              先不登了
+            </FluentButton>
+          </div>
+        </template>
+      </FluentCard>
+
+      <FluentCard class="account-card account-note-card">
+        <h2>现在的真实状态</h2>
+        <ul>
+          <li>Microsoft → Xbox Live → XSTS 已经验证通过。</li>
+          <li>Minecraft Services 仍然返回 403，等 Mojang 的 AppID 白名单。</li>
+          <li>官方模式会校验游戏所有权；没有所有权就不会放行。</li>
+          <li>人家不会借用 PCL2 / Prism 的 client id。</li>
+        </ul>
+      </FluentCard>
+    </div>
+
+    <div v-else class="account-grid">
+      <FluentCard class="account-card">
+        <div class="account-card-head">
+          <span class="account-icon"><FluentIcon icon="globe-20-regular" :width="20" /></span>
+          <div>
+            <h2>第三方认证</h2>
+            <p>通过 authlib-injector 连接兼容的认证服务器。</p>
+          </div>
+          <span class="rl-chip">接入中</span>
+        </div>
+        <label class="field-label">认证服务器地址</label>
+        <FluentTextBox
+          v-model="settings.authlibServerUrl"
+          placeholder="https://example.com/api/yggdrasil"
+          clearable
+        />
+        <label class="field-label">authlib-injector.jar</label>
+        <div class="inline-control">
+          <FluentTextBox
+            v-model="settings.authlibAgentPath"
+            placeholder="本机 jar 路径"
+            clearable
+            class="grow"
+          />
+          <FluentButton variant="secondary" size="sm" @click="pickAgent">选择文件</FluentButton>
+        </div>
+        <p class="account-hint">
+          启动器不内置、不分发 agent jar；需要伙伴自己提供。参数接入还在收尾，暂时不会真的改变启动链。
+        </p>
+        <FluentInfoBar
+          v-if="pickError"
+          severity="warning"
+          title="文件没有选好"
+          :message="pickError"
+          :closable="false"
+        />
+      </FluentCard>
+
+      <FluentCard class="account-card account-note-card">
+        <h2>它不会做什么</h2>
+        <ul>
+          <li>不会把 agent jar 打包进启动器。</li>
+          <li>不会碰别人的账号，也不会借用别人的身份。</li>
+          <li>不会改写服务器地址或绕过服务器自己的验证。</li>
+        </ul>
+      </FluentCard>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.account-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.account-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.account-header h1 {
+  margin: 6px 0 4px;
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.account-header p {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.account-eyebrow {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+}
+
+.account-kicker {
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.account-alert {
+  margin: 0;
+}
+
+.account-mode-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px;
+}
+
+.account-mode-copy p {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+}
+
+.account-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.account-card-head h2 {
+  margin: 0 0 3px;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.account-card-head p {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.account-card-head .rl-chip {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.account-icon {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--rl-accent-soft);
+  flex-shrink: 0;
+}
+
+.account-icon.microsoft {
+  color: #4f8cff;
+  background: rgba(79, 140, 255, 0.1);
+}
+
+.account-note-card h2 {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.account-note-card ul {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.account-hint {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.field-label {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.account-actions,
+.device-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-card-solid) 72%, transparent);
+}
+
+.profile-avatar {
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.profile-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.profile-copy strong {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.profile-copy span {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-row .fluent-button {
+  margin-left: auto;
+}
+
+.device-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
+  border-radius: 14px;
+  background: var(--rl-accent-soft);
+}
+
+.device-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.device-code {
+  font-size: 24px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.device-expiry {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+@media (max-width: 900px) {
+  .account-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .account-mode-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .account-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+</style>

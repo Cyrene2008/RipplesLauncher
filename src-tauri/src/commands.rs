@@ -1,3 +1,4 @@
+use crate::auth;
 use crate::config::{self, AppSettings, InstanceSettings};
 use crate::instance;
 use crate::java;
@@ -339,4 +340,30 @@ pub fn cancel_launch(registry: State<'_, LaunchRegistry>, pid: u32) -> Result<()
         .ok_or_else(|| "这一圈涟漪已经停了……".to_string())?;
     flag.store(true, Ordering::Relaxed);
     Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn begin_microsoft_login(
+    registry: State<'_, auth::AuthRegistry>,
+    client_id: String,
+) -> Result<auth::DeviceCodePublic, String> {
+    auth::begin_login(registry.inner(), &client_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn poll_microsoft_login(
+    registry: State<'_, auth::AuthRegistry>,
+    session_id: String,
+) -> Result<auth::LoginPoll, String> {
+    auth::poll_login(registry.inner(), &session_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn account_state(registry: State<'_, auth::AuthRegistry>) -> auth::AccountState {
+    auth::account_state(registry.inner())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn logout_account(registry: State<'_, auth::AuthRegistry>) -> Result<(), String> {
+    auth::logout(registry.inner())
 }

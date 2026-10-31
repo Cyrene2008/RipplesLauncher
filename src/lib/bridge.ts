@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
+  AccountState,
   AppInfo,
   CrashReport,
+  DeviceCode,
   ExportResult,
   ImportResult,
   InstanceSettings,
@@ -9,6 +11,7 @@ import type {
   JavaInfo,
   LogTail,
   LaunchResult,
+  LoginPoll,
   ModIssue,
   ResourceEntry,
 } from '@/types'
@@ -85,6 +88,51 @@ export const bridge = {
       { gameDir, sourcePath },
       () => `（浏览器预览没有真的复制）${sourcePath}`,
     )
+  },
+
+  beginMicrosoftLogin(clientId: string): Promise<DeviceCode> {
+    return call(
+      'begin_microsoft_login',
+      { clientId },
+      async () => {
+        await wait(300)
+        return {
+          sessionId: 'browser-preview',
+          userCode: 'PREVIEW1',
+          verificationUri: 'https://www.microsoft.com/link',
+          expiresIn: 900,
+          interval: 5,
+          message: '浏览器预览不会真的打开微软登录；桌面端才会。',
+        }
+      },
+    )
+  },
+
+  pollMicrosoftLogin(sessionId: string): Promise<LoginPoll> {
+    return call(
+      'poll_microsoft_login',
+      { sessionId },
+      async () => {
+        await wait(300)
+        return {
+          status: 'pending',
+          account: null,
+          message: '浏览器预览里，这扇门一直停在等待的样子。',
+        }
+      },
+    )
+  },
+
+  getAccountState(): Promise<AccountState> {
+    return call('account_state', undefined, () => ({
+      connected: false,
+      account: null,
+      expiresIn: 0,
+    }))
+  },
+
+  logoutAccount(): Promise<void> {
+    return call('logout_account', undefined, () => undefined)
   },
 
   exportInstance(gameDir: string, instanceId: string): Promise<ExportResult> {

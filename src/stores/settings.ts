@@ -5,6 +5,7 @@ import { bridge, isTauri } from '@/lib/bridge'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type MaterialMode = 'mica' | 'acrylic' | 'solid'
 export type UpdateChannel = 'stable' | 'beta' | 'dev'
+export type AccountMode = 'offline' | 'microsoft' | 'authlib'
 
 export interface SettingsState {
   theme: ThemeMode
@@ -22,6 +23,10 @@ export interface SettingsState {
   checkUpdatesOnStart: boolean
   showAdvanced: boolean
   offlineUsername: string
+  accountMode: AccountMode
+  microsoftClientId: string
+  authlibServerUrl: string
+  authlibAgentPath: string
   backgroundImage: string
   backgroundOpacity: number
   backgroundBlur: number
@@ -54,6 +59,10 @@ function freshDefaults(): SettingsState {
     checkUpdatesOnStart: true,
     showAdvanced: false,
     offlineUsername: 'Ripple',
+    accountMode: 'offline',
+    microsoftClientId: '',
+    authlibServerUrl: '',
+    authlibAgentPath: '',
     backgroundImage: '',
     backgroundOpacity: 70,
     backgroundBlur: 0,
@@ -91,6 +100,16 @@ function normalize(value: Partial<SettingsState>): SettingsState {
             ),
           )
         : {},
+    accountMode:
+      value.accountMode === 'microsoft' || value.accountMode === 'authlib'
+        ? value.accountMode
+        : 'offline',
+    microsoftClientId:
+      typeof value.microsoftClientId === 'string' ? value.microsoftClientId : '',
+    authlibServerUrl:
+      typeof value.authlibServerUrl === 'string' ? value.authlibServerUrl : '',
+    authlibAgentPath:
+      typeof value.authlibAgentPath === 'string' ? value.authlibAgentPath : '',
   }
 }
 

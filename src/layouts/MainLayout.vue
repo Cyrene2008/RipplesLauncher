@@ -84,6 +84,7 @@ const baseMenuItems = [
   { id: 'tasks', label: '任务', icon: 'task-list-20-regular', to: '/tasks' },
   { id: 'divider-1', type: 'separator' },
   { id: 'workspace-header', type: 'header', label: '只属于你的地方' },
+  { id: 'account', label: '账号', icon: 'person-20-regular', to: '/account' },
   { id: 'logs', label: '心跳', icon: 'document-text-20-regular', to: '/logs' },
   { id: 'settings', label: '习惯', icon: 'settings-20-regular', to: '/settings' },
   { id: 'divider-2', type: 'separator' },
