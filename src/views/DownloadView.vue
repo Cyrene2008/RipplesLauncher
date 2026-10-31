@@ -51,9 +51,8 @@ const installLoaderOptions = [
   {
     id: 'forge',
     label: 'Forge',
-    description: '安装器链路正在接入',
+    description: '官方安装器 · 需要本机 Java',
     icon: 'apps-20-regular',
-    disabled: true,
   },
   {
     id: 'neoforge',
@@ -80,7 +79,13 @@ const installProject = ref<ModrinthHit | null>(null)
 const installKind = ref('mod')
 const translations = ref<Record<string, ModrinthTranslation>>({})
 
-const gameDirLabel = computed(() => settings.gameDirectory || '默认的 .minecraft')
+const gameDirLabel = computed(
+  () =>
+    app.activeInstance?.contentDir ||
+    app.activeInstance?.gameDir ||
+    settings.gameDirectory ||
+    '默认的 .minecraft',
+)
 
 const sourceOptions = [
   { label: 'Modrinth', value: 'modrinth' },
@@ -183,12 +188,13 @@ async function loadCatalog(): Promise<void> {
 
 async function installVersion(version: VersionSummary | undefined): Promise<void> {
   if (!version) return
+  const targetDir = app.activeInstance?.gameDir || settings.gameDirectory
   try {
-    await downloads.start(settings.gameDirectory, version.id, settings.downloadThreads)
+    await downloads.start(targetDir, version.id, settings.downloadThreads)
     app.setNotice({
       severity: 'info',
       title: '开始铺行囊了',
-      message: `${version.id} 会从官方源下载到 ${gameDirLabel.value}。`,
+      message: `${version.id} 会从官方源下载到 ${targetDir || '默认的 .minecraft'}。`,
     })
   } catch (error) {
     app.setNotice({
@@ -210,9 +216,10 @@ async function installSelected(): Promise<void> {
   if (!loader || loader.disabled) return
   try {
     await downloads.startLoader(
-      settings.gameDirectory,
+      app.activeInstance?.gameDir || settings.gameDirectory,
       version.id,
       selectedLoader.value,
+      settings.javaPath,
       settings.downloadThreads,
     )
     app.setNotice({

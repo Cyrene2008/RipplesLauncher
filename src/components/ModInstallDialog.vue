@@ -79,6 +79,9 @@ const visibleVersions = computed(() => {
 
 const targetRoot = computed(() => {
   if (targetMode.value === 'custom') return normalizeRoot(customDir.value)
+  if (isModpack.value) {
+    return selectedInstance.value?.gameDir || settings.gameDirectory || ''
+  }
   return (
     selectedInstance.value?.contentDir ||
     selectedInstance.value?.gameDir ||

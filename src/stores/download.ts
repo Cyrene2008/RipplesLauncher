@@ -101,11 +101,18 @@ export const useDownloadStore = defineStore('download', () => {
     gameDir: string,
     gameVersion: string,
     kind: string,
+    javaPath = '',
     threads = 8,
   ): Promise<string> {
     starting.value = true
     try {
-      const result = await bridge.startLoaderInstall(gameDir, gameVersion, kind, threads)
+      const result = await bridge.startLoaderInstall(
+        gameDir,
+        gameVersion,
+        kind,
+        javaPath,
+        threads,
+      )
       ensureTask(result.taskId, result.versionId)
       return result.taskId
     } finally {

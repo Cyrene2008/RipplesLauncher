@@ -5,6 +5,7 @@ use sha1::{Digest, Sha1};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,11 +20,13 @@ pub async fn install(
     game_dir: String,
     game_version: String,
     kind: String,
+    java_path: String,
     threads: usize,
 ) -> Result<DownloadTaskInfo, String> {
     let kind = match kind.as_str() {
         "fabric" => "fabric",
         "quilt" => "quilt",
+        "forge" => "forge",
         _ => return Err("这个加载器还没有接上……".to_string()),
     };
     let version_id = format!("{game_version}-{kind}");
@@ -41,6 +44,7 @@ pub async fn install(
             &game_dir,
             &game_version,
             kind,
+            &java_path,
             threads.clamp(1, 16),
         )
         .await;
@@ -88,6 +92,7 @@ async fn install_inner(
     game_dir: &str,
     game_version: &str,
     kind: &str,
+    java_path: &str,
     threads: usize,
 ) -> Result<(), String> {
     validate_id(game_version)?;
@@ -103,6 +108,10 @@ async fn install_inner(
         return Err(format!(
             "还没有安装原版 {game_version}……先把原版放进来，人家再替它套上加载器。"
         ));
+    }
+
+    if kind == "forge" {
+        return install_forge(app, flag, task_id, &game_dir, game_version, java_path).await;
     }
 
     emit(
@@ -282,6 +291,170 @@ struct LibraryTarget {
     url: String,
     path: PathBuf,
     sha1: String,
+}
+
+async fn install_forge(
+    app: &AppHandle,
+    flag: &AtomicBool,
+    task_id: &str,
+    game_dir: &Path,
+    game_version: &str,
+    java_path: &str,
+) -> Result<(), String> {
+    if java_path.trim().is_empty() || !Path::new(java_path).is_file() {
+        return Err("Forge 安装器需要一把本机的 Java……去设置里挑一个，好吗？".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(120))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|error| format!("网络没有准备好……{error}"))?;
+
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在查 Forge 版本",
+        0,
+        0,
+        0,
+        1,
+        "preparing",
+    );
+    let promotions: Value = client
+        .get("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json")
+        .send()
+        .await
+        .map_err(|error| format!("Forge 版本列表没有连上……{error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Forge 版本列表暂时没有回应……{error}"))?
+        .json()
+        .await
+        .map_err(|error| format!("Forge 版本列表读不懂……{error}"))?;
+
+    let promos = promotions
+        .get("promos")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "Forge 没有给出可用的版本列表……".to_string())?;
+    let forge_version = promos
+        .get(&format!("{game_version}-recommended"))
+        .or_else(|| promos.get(&format!("{game_version}-latest")))
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("Forge 还没有为 {game_version} 准备安装器……"))?;
+
+    if flag.load(Ordering::Relaxed) {
+        return Err("CANCELED".to_string());
+    }
+
+    let installer_url = format!(
+        "https://maven.minecraftforge.net/net/minecraftforge/forge/{game_version}-{forge_version}/forge-{game_version}-{forge_version}-installer.jar"
+    );
+    let installer = std::env::temp_dir().join(format!("ripples-forge-{task_id}.jar"));
+    let response = client
+        .get(&installer_url)
+        .send()
+        .await
+        .map_err(|error| format!("Forge 安装器没有下载下来……{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Forge 安装器暂时没有回应……（HTTP {}）",
+            response.status().as_u16()
+        ));
+    }
+    let total = response.content_length().unwrap_or(0);
+    let mut output =
+        File::create(&installer).map_err(|error| format!("Forge 安装器没有打开……{error}"))?;
+    let mut stream = response.bytes_stream();
+    let mut done = 0u64;
+    let mut last = Instant::now() - Duration::from_secs(2);
+    while let Some(chunk) = stream.next().await {
+        if flag.load(Ordering::Relaxed) {
+            drop(output);
+            let _ = fs::remove_file(&installer);
+            return Err("CANCELED".to_string());
+        }
+        let chunk = chunk.map_err(|error| format!("Forge 安装器下载中断……{error}"))?;
+        output
+            .write_all(&chunk)
+            .map_err(|error| format!("Forge 安装器没有写成……{error}"))?;
+        done += chunk.len() as u64;
+        if last.elapsed() >= Duration::from_millis(220) {
+            last = Instant::now();
+            emit(
+                app,
+                task_id,
+                game_version,
+                "正在下载 Forge 安装器",
+                done,
+                total,
+                0,
+                1,
+                "downloading",
+            );
+        }
+    }
+    output.flush().map_err(|error| error.to_string())?;
+    drop(output);
+
+    emit(
+        app,
+        task_id,
+        game_version,
+        "正在运行 Forge 安装器",
+        total,
+        total,
+        0,
+        1,
+        "downloading",
+    );
+    let result = Command::new(java_path)
+        .arg("-jar")
+        .arg(&installer)
+        .arg("--installClient")
+        .current_dir(game_dir)
+        .output();
+    let _ = fs::remove_file(&installer);
+    let output = result.map_err(|error| format!("Forge 安装器没有跑起来……{error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail = stderr
+            .chars()
+            .rev()
+            .take(700)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect::<String>();
+        return Err(format!(
+            "Forge 安装器没有完成……{}",
+            if tail.trim().is_empty() {
+                format!("退出码 {:?}", output.status.code())
+            } else {
+                tail
+            }
+        ));
+    }
+
+    let version_dir = game_dir
+        .join("versions")
+        .join(format!("{game_version}-forge-{forge_version}"));
+    if !version_dir.is_dir() {
+        return Err("Forge 安装器跑完了，但人家没有找到新版本文件夹……".to_string());
+    }
+    emit(
+        app,
+        task_id,
+        &format!("{game_version}-forge-{forge_version}"),
+        "Forge 已经准备好了",
+        total,
+        total,
+        1,
+        1,
+        "done",
+    );
+    Ok(())
 }
 
 fn library_target(game_dir: &Path, library: &Value) -> Option<LibraryTarget> {

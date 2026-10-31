@@ -155,11 +155,12 @@ export const bridge = {
     gameDir: string,
     gameVersion: string,
     kind: string,
+    javaPath = '',
     threads = 8,
   ): Promise<DownloadTaskInfo> {
     return call(
       'start_loader_install',
-      { gameDir, gameVersion, kind, threads },
+      { gameDir, gameVersion, kind, javaPath, threads },
       async () => {
         await wait(220)
         return { taskId: `preview-${kind}-${gameVersion}`, versionId: `${gameVersion}-${kind}` }

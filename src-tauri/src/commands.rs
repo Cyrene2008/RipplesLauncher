@@ -442,6 +442,7 @@ pub async fn start_loader_install(
     game_dir: String,
     game_version: String,
     kind: String,
+    java_path: Option<String>,
     threads: Option<u32>,
 ) -> Result<download::DownloadTaskInfo, String> {
     let task_id = download::new_task_id();
@@ -454,6 +455,7 @@ pub async fn start_loader_install(
         game_dir,
         game_version,
         kind,
+        java_path.unwrap_or_default(),
         threads,
     )
     .await
