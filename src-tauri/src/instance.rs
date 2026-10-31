@@ -397,6 +397,8 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
             fs::metadata(&path)
                 .map(|metadata| metadata.len())
                 .unwrap_or(0)
+        } else if kind == "save" {
+            directory_size(&path)
         } else {
             0
         };
@@ -417,6 +419,9 @@ pub fn scan_resources(game_dir: &str, kind: &str) -> Result<Vec<ResourceEntry>, 
             metadata.icon.clone()
         } else if kind == "resourcepack" || kind == "shaderpack" {
             read_mod_icon(&path, Some("pack.png"), None)
+        } else if kind == "save" {
+            let icon = path.join("icon.png");
+            icon.is_file().then(|| icon.to_string_lossy().to_string())
         } else {
             None
         };
@@ -563,6 +568,8 @@ fn resource_size(path: &Path) -> u64 {
         fs::metadata(path)
             .map(|metadata| metadata.len())
             .unwrap_or(0)
+    } else if path.is_dir() {
+        directory_size(path)
     } else {
         0
     }
@@ -962,6 +969,7 @@ fn is_builtin_dependency(id: &str) -> bool {
         id,
         "minecraft"
             | "fabricloader"
+            | "fabric-loader"
             | "fabric-api"
             | "fabric_api"
             | "java"
@@ -969,7 +977,16 @@ fn is_builtin_dependency(id: &str) -> bool {
             | "neoforge"
             | "quilt_loader"
             | "quilted_fabric_api"
+            | "mixinextras"
     )
+}
+
+fn normalized_token(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
 }
 
 pub fn analyze_mods(game_dir: &str) -> Result<Vec<ModIssue>, String> {
@@ -1015,9 +1032,22 @@ pub fn analyze_mods(game_dir: &str) -> Result<Vec<ModIssue>, String> {
     for entry in &entries {
         for dependency in &entry.dependencies {
             let dependency_key = dependency.to_lowercase();
-            let found = by_id
+            let by_meta = by_id
                 .get(&dependency_key)
                 .or_else(|| by_provided.get(&dependency_key));
+            let dependency_token = normalized_token(dependency);
+            let by_file: Vec<&ResourceEntry> = if by_meta.is_none() && !dependency_token.is_empty()
+            {
+                entries
+                    .iter()
+                    .filter(|candidate| {
+                        normalized_token(&candidate.name).contains(&dependency_token)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let found = by_meta.or_else(|| (!by_file.is_empty()).then_some(&by_file));
             match found {
                 None => issues.push(ModIssue {
                     kind: "missing-dependency".to_string(),
@@ -1036,18 +1066,6 @@ pub fn analyze_mods(game_dir: &str) -> Result<Vec<ModIssue>, String> {
                     });
                 }
                 _ => {}
-            }
-        }
-
-        for broken in &entry.breaks {
-            if by_id.contains_key(&broken.to_lowercase()) {
-                issues.push(ModIssue {
-                    kind: "conflict".to_string(),
-                    mod_name: entry.name.clone(),
-                    mod_id: entry.mod_id.clone(),
-                    message: format!("它声明与 {broken} 不兼容。"),
-                    dependency: Some(broken.clone()),
-                });
             }
         }
     }
@@ -1217,6 +1235,25 @@ fn hex_bytes(bytes: impl AsRef<[u8]>) -> String {
         text.push_str(&format!("{byte:02x}"));
     }
     text
+}
+
+fn directory_size(path: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(directory) = stack.pop() {
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(metadata) = entry.metadata() {
+                total += metadata.len();
+            }
+        }
+    }
+    total
 }
 
 fn non_empty(value: &str) -> Option<String> {
@@ -2082,6 +2119,45 @@ side="BOTH"
             .is_file());
         assert!(!result.missing.is_empty());
         assert!(Path::new(&result.report_path).is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[ignore]
+    fn analyze_local_mods() {
+        let Ok(path) = std::env::var("RL_TEST_MODS") else {
+            return;
+        };
+        let issues = analyze_mods(&path).expect("analyze");
+        for issue in issues {
+            println!(
+                "{} | {} | {} | {:?}",
+                issue.kind, issue.mod_name, issue.message, issue.dependency
+            );
+        }
+    }
+
+    #[test]
+    fn reads_save_size_and_icon() {
+        let root = std::env::temp_dir().join(format!(
+            "ripples-save-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let world = root.join("saves").join("world");
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("level.dat"), vec![0u8; 256]).unwrap();
+        fs::write(world.join("icon.png"), b"\x89PNG\r\n\x1a\nfake").unwrap();
+
+        let entries = scan_resources(root.to_str().unwrap(), "save").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].size >= 256);
+        let icon = entries[0].icon.as_deref().expect("save icon");
+        assert!(Path::new(icon).is_file());
 
         let _ = fs::remove_dir_all(&root);
     }

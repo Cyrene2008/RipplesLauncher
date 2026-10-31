@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { FluentIcon } from 'vue-fluent-widgets'
 import { isTauri } from '@/lib/bridge'
-import brandIcon from '@/assets/brand/cyrene-256.png'
+import brandIcon from '@/assets/brand/cyrene-full.png'
 
 const isDesktop = isTauri()
 const maximized = ref(false)

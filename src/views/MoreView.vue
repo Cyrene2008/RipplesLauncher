@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { FluentButton, FluentCard, FluentIcon } from 'vue-fluent-widgets'
 import SideDock from '@/components/SideDock.vue'
-import brandIcon from '@/assets/brand/cyrene-256.png'
+import brandIcon from '@/assets/brand/cyrene-full.png'
 import { bridge } from '@/lib/bridge'
 
 const router = useRouter()

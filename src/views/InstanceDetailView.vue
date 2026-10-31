@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { convertFileSrc } from '@tauri-apps/api/core'
+import ModInstallDialog from '@/components/ModInstallDialog.vue'
 import {
   FluentButton,
   FluentCard,
@@ -18,7 +19,13 @@ import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import { useTasksStore } from '@/stores/tasks'
-import type { ExportResult, InstanceSettings, ModIssue, ResourceEntry } from '@/types'
+import type {
+  ExportResult,
+  InstanceSettings,
+  ModIssue,
+  ModrinthHit,
+  ResourceEntry,
+} from '@/types'
 
 const app = useAppStore()
 const settings = useSettingsStore()
@@ -35,6 +42,9 @@ const tab = ref(initialTab)
 const resources = ref<ResourceEntry[]>([])
 const loadingResources = ref(false)
 const resourceError = ref('')
+const modDialogOpen = ref(false)
+const modDialogProject = ref<ModrinthHit | null>(null)
+const modMenu = ref<{ item: ResourceEntry; x: number; y: number } | null>(null)
 const modIssues = ref<ModIssue[]>([])
 const modIssuesLoading = ref(false)
 const togglingPath = ref('')
@@ -308,6 +318,45 @@ function downloadMods(): void {
       loader: instance.value.loader.toLowerCase(),
     },
   })
+}
+
+function openModMenu(item: ResourceEntry, event: MouseEvent): void {
+  if (item.kind !== 'mod') return
+  modMenu.value = { item, x: event.clientX, y: event.clientY }
+}
+
+function closeModMenu(): void {
+  modMenu.value = null
+}
+
+async function openModDetails(item: ResourceEntry): Promise<void> {
+  const current = instance.value
+  if (!current || item.kind !== 'mod') return
+  closeModMenu()
+  resourceError.value = ''
+  app.setActiveInstance(current.id)
+  try {
+    const result = await bridge.searchModrinth({
+      projectType: 'mod',
+      query: item.modId || item.name,
+      gameVersion: current.version,
+      loader: current.loader.toLowerCase(),
+      category: '',
+      limit: 8,
+    })
+    const needle = (item.modId || item.name).toLowerCase()
+    const hit =
+      result.hits.find((candidate) => candidate.slug.toLowerCase() === needle) ??
+      result.hits[0]
+    if (!hit) {
+      resourceError.value = `Modrinth 上没有找到「${item.name}」对应的项目……`
+      return
+    }
+    modDialogProject.value = hit
+    modDialogOpen.value = true
+  } catch (error) {
+    resourceError.value = error instanceof Error ? error.message : String(error)
+  }
 }
 
 async function toggleResource(item: ResourceEntry): Promise<void> {
@@ -698,7 +747,12 @@ function launch(): void {
 
         <template v-else-if="resources.length">
           <div class="resource-list">
-          <FluentCard v-for="item in resources" :key="item.path" class="resource-item">
+          <FluentCard
+            v-for="item in resources"
+            :key="item.path"
+            class="resource-item"
+            @contextmenu.prevent="openModMenu(item, $event)"
+          >
             <input
               type="checkbox"
               class="resource-check"
@@ -734,6 +788,15 @@ function launch(): void {
               </div>
             </div>
             <span class="resource-size">{{ formatBytes(item.size) }}</span>
+            <button
+              v-if="item.kind === 'mod'"
+              class="resource-toggle"
+              type="button"
+              title="详情 / 更新"
+              @click.stop="openModDetails(item)"
+            >
+              <FluentIcon icon="info-20-regular" :width="15" />
+            </button>
             <button
               v-if="item.kind !== 'save'"
               class="resource-toggle"
@@ -813,6 +876,30 @@ function launch(): void {
       </div>
     </FluentCard>
   </div>
+
+  <Teleport to="body">
+    <div v-if="modMenu" class="mod-menu-overlay" @click="closeModMenu">
+      <div
+        class="mod-menu"
+        :style="{ left: `${modMenu.x}px`, top: `${modMenu.y}px` }"
+        @click.stop
+      >
+        <button type="button" @click="openModDetails(modMenu.item)">详情 / 更新</button>
+        <button
+          type="button"
+          @click="toggleResource(modMenu.item); closeModMenu()"
+        >
+          {{ modMenu.item.enabled ? '禁用这个 Mod' : '重新启用' }}
+        </button>
+      </div>
+    </div>
+  </Teleport>
+
+  <ModInstallDialog
+    v-model:open="modDialogOpen"
+    :project="modDialogProject"
+    kind="mod"
+  />
 </template>
 
 <style scoped>
@@ -1349,5 +1436,38 @@ function launch(): void {
     align-items: stretch;
     flex-direction: column;
   }
+}
+
+.mod-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+}
+
+.mod-menu {
+  position: fixed;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-card-solid);
+  box-shadow: var(--shadow-8);
+}
+
+.mod-menu button {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mod-menu button:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
 }
 </style>
