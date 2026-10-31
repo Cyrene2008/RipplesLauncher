@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
@@ -21,6 +21,7 @@ const app = useAppStore()
 const settings = useSettingsStore()
 const tasks = useTasksStore()
 const router = useRouter()
+const route = useRoute()
 
 type WorldFilter = 'all' | 'favorite' | 'hidden'
 
@@ -165,8 +166,7 @@ async function pickArchive(): Promise<void> {
   }
 }
 
-async function importModpack(): Promise<void> {
-  if (importing.value) return
+async function importModpack(): Promise<void> {  if (importing.value) return
   const archive = archivePath.value.trim()
   if (!archive) {
     notice.value = {
@@ -226,6 +226,17 @@ async function importModpack(): Promise<void> {
 function isFavorite(id: string): boolean {
   return favoriteSet.value.has(id)
 }
+
+function consumeImportQuery(): void {
+  const pending = route.query.import
+  if (typeof pending === 'string' && pending.trim()) {
+    archivePath.value = pending
+    void router.replace({ query: { ...route.query, import: undefined } })
+  }
+}
+
+onMounted(consumeImportQuery)
+watch(() => route.query.import, consumeImportQuery)
 
 function isHidden(id: string): boolean {
   return hiddenSet.value.has(id)

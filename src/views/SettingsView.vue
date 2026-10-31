@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { open } from '@tauri-apps/plugin-dialog'
 import {
   FluentButton,
   FluentComboBox,
@@ -12,6 +13,7 @@ import {
   FluentTextBox,
   FluentToggleSwitch,
 } from 'vue-fluent-widgets'
+import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import type { MaterialMode, ThemeMode, UpdateChannel } from '@/stores/settings'
@@ -21,6 +23,7 @@ const settings = useSettingsStore()
 
 const resetDone = ref(false)
 const newFolder = ref('')
+const mediaNotice = ref('')
 
 const theme = computed({
   get: () => settings.theme,
@@ -107,6 +110,44 @@ function removeFolder(index: number): void {
   void app.refreshInstances()
 }
 
+async function pickBackground(): Promise<void> {
+  if (!isTauri()) {
+    mediaNotice.value = '桌面端才会打开文件选择器；预览里可以直接填图片 URL。'
+    return
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
+    })
+    if (typeof selected === 'string') {
+      settings.backgroundImage = selected
+    }
+  } catch (error) {
+    mediaNotice.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+async function pickMusic(): Promise<void> {
+  if (!isTauri()) {
+    mediaNotice.value = '桌面端才会打开文件选择器；预览里可以直接填音乐 URL。'
+    return
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: '音乐', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a'] }],
+    })
+    if (typeof selected === 'string') {
+      settings.musicPath = selected
+    }
+  } catch (error) {
+    mediaNotice.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
 function findJava(): void {
   void app.detectJava()
 }
@@ -134,6 +175,16 @@ function findJava(): void {
       message="如果哪里还不顺眼，再慢慢告诉人家就好。"
       :closable="false"
       class="settings-alert"
+    />
+
+    <FluentInfoBar
+      v-if="mediaNotice"
+      severity="info"
+      title="人家想帮你挑一个"
+      :message="mediaNotice"
+      :closable="true"
+      class="settings-alert"
+      @close="mediaNotice = ''"
     />
 
     <div class="section-title">光的形状</div>
@@ -185,6 +236,88 @@ function findJava(): void {
       class="full-card"
     >
       <FluentSelect v-model="material" :options="materialOptions" />
+    </FluentSettingsCard>
+
+    <div class="section-title">世界的样子与声音</div>
+
+    <FluentSettingsCard
+      title="背景图"
+      description="从本机挑一张图片，涟漪只读它，不会复制或上传。"
+      icon="image-20-regular"
+      class="full-card"
+    >
+      <div class="inline-control">
+        <FluentTextBox
+          v-model="settings.backgroundImage"
+          placeholder="图片路径，或 https:// / data: URL"
+          clearable
+          class="grow"
+        />
+        <FluentButton variant="secondary" @click="pickBackground">选择图片</FluentButton>
+        <FluentButton variant="subtle" @click="settings.backgroundImage = ''">清空</FluentButton>
+      </div>
+      <div class="media-sliders">
+        <div class="media-slider">
+          <span>不透明度</span>
+          <FluentSlider
+            v-model="settings.backgroundOpacity"
+            :min="0"
+            :max="100"
+            :step="1"
+            :show-value="false"
+            class="grow"
+          />
+          <strong>{{ settings.backgroundOpacity }}%</strong>
+        </div>
+        <div class="media-slider">
+          <span>模糊</span>
+          <FluentSlider
+            v-model="settings.backgroundBlur"
+            :min="0"
+            :max="24"
+            :step="1"
+            :show-value="false"
+            class="grow"
+          />
+          <strong>{{ settings.backgroundBlur }}px</strong>
+        </div>
+      </div>
+    </FluentSettingsCard>
+
+    <FluentSettingsCard
+      title="背景音乐"
+      description="本地音乐，只在这里播放；不会上传，也不会随启动器更新。"
+      icon="music-note-2-20-regular"
+      class="full-card"
+    >
+      <div class="inline-control">
+        <FluentTextBox
+          v-model="settings.musicPath"
+          placeholder="音乐路径，或 https:// URL"
+          clearable
+          class="grow"
+        />
+        <FluentButton variant="secondary" @click="pickMusic">选择音乐</FluentButton>
+        <FluentButton variant="subtle" @click="settings.musicPath = ''">清空</FluentButton>
+      </div>
+      <div class="media-sliders">
+        <div class="media-slider">
+          <span>音量</span>
+          <FluentSlider
+            v-model="settings.musicVolume"
+            :min="0"
+            :max="100"
+            :step="1"
+            :show-value="false"
+            class="grow"
+          />
+          <strong>{{ settings.musicVolume }}%</strong>
+        </div>
+      </div>
+      <div class="media-toggles">
+        <FluentToggleSwitch v-model="settings.musicAutoplay" label="启动时自动播放" />
+        <FluentToggleSwitch v-model="settings.musicLoop" label="循环播放" />
+      </div>
     </FluentSettingsCard>
 
     <div class="section-title">门的钥匙</div>
@@ -445,6 +578,42 @@ function findJava(): void {
   display: flex;
   align-items: center;
   gap: 18px;
+}
+
+.media-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.media-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.media-slider > span {
+  width: 52px;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.media-slider strong {
+  width: 48px;
+  text-align: right;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.media-toggles {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  flex-wrap: wrap;
 }
 
 .memory-value {

@@ -79,6 +79,14 @@ export const bridge = {
     return call('analyze_mods', { gameDir }, () => [])
   },
 
+  installMod(gameDir: string, sourcePath: string): Promise<string> {
+    return call(
+      'install_mod',
+      { gameDir, sourcePath },
+      () => `（浏览器预览没有真的复制）${sourcePath}`,
+    )
+  },
+
   exportInstance(gameDir: string, instanceId: string): Promise<ExportResult> {
     return call(
       'export_instance',

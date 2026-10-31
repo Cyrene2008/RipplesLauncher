@@ -109,3 +109,9 @@ export interface LaunchStage {
   stage: string
   progress: number
 }
+
+export interface AppNotice {
+  severity: 'success' | 'warning' | 'error' | 'info'
+  title: string
+  message: string
+}

@@ -120,6 +120,7 @@ cancelLaunch(pid)
 | `analyze_mods` | 读取本地模组元数据，检查重复 modId、缺失/停用前置、`breaks` 冲突 | 只读 |
 | `export_instance` | 把本地实例的版本 JSON/JAR、mods、config、资源包、光影、数据包、options、servers 写成一个 zip | 只读实例 + 写 `exports/`；不含存档 |
 | `import_modpack` | 解开本地 zip/mrpack 的 overrides，写缺文件报告 | 只写 `versions/<name>`；路径清洗、配额、失败清理 |
+| `install_mod` | 把拖入的 `.jar`/`.litemod` 放进当前实例的 `mods` | 只复制文件；同名冲突拒绝 |
 | `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名；路径必须在选中 gameDir 内 | 只改目标文件；同名冲突拒绝；存档拒绝 |
 | `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许选中 gameDir 下的 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
 | `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
@@ -212,6 +213,7 @@ cancelLaunch(pid)
 ### 4.1 已做
 
 - Tauri CSP：默认只允许 `self`、本地 asset、IPC、开发期 localhost；`style-src 'unsafe-inline'` 是组件库需要。
+- 背景/音乐通过 Tauri asset protocol 读取本地文件；当前 scope 为 `**`，属于较宽的本地读取范围，发布前应收紧到用户选择的目录/文件。
 - 远程能力最小化：没有内容下载、没有遥测、没有远程 XAML、没有任意命令执行。
 - 路径：启动与扫描使用 `Path`；natives 使用 `enclosed_name`；资源启停只允许已知子目录。
 - 链接：`open_url` 只允许 http/https；`reveal_path` 要求路径存在。
@@ -270,7 +272,7 @@ bun run tauri:build
 当前验证结果（26.0.0）：
 
 - `bun run typecheck`：通过。
-- `bun run build`：通过；主包约 236 KB（图标子集优化后）。
+- `bun run build`：通过；主包约 242 KB（图标子集优化后）。
 - `cargo check`：通过。
 - `cargo test`：3 个测试通过（Fabric / Forge 元数据、本地整合包 overrides 导入）。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。

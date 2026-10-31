@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { RouterView } from 'vue-router'
-import { FluentTheme } from 'vue-fluent-widgets'
+import { FluentIcon, FluentInfoBar, FluentTheme } from 'vue-fluent-widgets'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import { useHotkeys } from '@/composables/useHotkeys'
+import { useFileDrop } from '@/composables/useFileDrop'
 
 const app = useAppStore()
 const settings = useSettingsStore()
@@ -12,6 +13,7 @@ const theme = computed(() => settings.theme)
 const accent = computed(() => settings.accentColor)
 
 useHotkeys()
+const { dragging } = useFileDrop()
 
 onMounted(async () => {
   await settings.hydrate()
@@ -27,5 +29,96 @@ onMounted(async () => {
     locale="zh-CN"
   >
     <RouterView />
+
+    <Transition name="drop-fade">
+      <div v-if="dragging" class="drop-overlay">
+        <div class="drop-card">
+          <FluentIcon icon="arrow-upload-20-regular" :width="30" />
+          <strong>把文件轻轻放进来吧</strong>
+          <span>.jar / .litemod 放进当前世界的 mods；.zip / .mrpack 带到世界页导入。</span>
+        </div>
+      </div>
+    </Transition>
+
+    <div v-if="app.notice" class="global-toast">
+      <FluentInfoBar
+        :severity="app.notice.severity"
+        :title="app.notice.title"
+        :message="app.notice.message"
+        :closable="true"
+        @close="app.clearNotice()"
+      />
+    </div>
   </FluentTheme>
 </template>
+
+<style scoped>
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent) 7%, rgba(255, 255, 255, 0.42));
+  backdrop-filter: blur(14px);
+}
+
+.drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 34px 42px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg-card-solid) 88%, transparent);
+  box-shadow: var(--shadow-8);
+  color: var(--accent);
+  text-align: center;
+}
+
+.drop-card strong {
+  font-size: 17px;
+  color: var(--text-primary);
+}
+
+.drop-card span {
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.global-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 46px;
+  z-index: 110;
+  width: min(380px, calc(100vw - 40px));
+  filter: drop-shadow(0 12px 28px rgba(94, 44, 78, 0.12));
+}
+
+.drop-fade-enter-active,
+.drop-fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.drop-fade-enter-from,
+.drop-fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 720px) {
+  .global-toast {
+    right: 12px;
+    bottom: 40px;
+    width: calc(100vw - 24px);
+  }
+
+  .drop-card {
+    margin: 0 18px;
+    padding: 26px 24px;
+  }
+}
+</style>

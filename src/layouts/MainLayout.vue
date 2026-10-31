@@ -1,13 +1,82 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
+import { convertFileSrc } from '@tauri-apps/api/core'
 import { FluentIcon, FluentNavigationView } from 'vue-fluent-widgets'
 import AppTitleBar from '@/components/AppTitleBar.vue'
+import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
+import { useSettingsStore } from '@/stores/settings'
 import { useTasksStore } from '@/stores/tasks'
 
 const app = useAppStore()
+const settings = useSettingsStore()
 const tasks = useTasksStore()
+const audioEl = ref<HTMLAudioElement | null>(null)
+const musicPlaying = ref(false)
+
+const backgroundUrl = computed(() => {
+  const path = settings.backgroundImage.trim()
+  if (!path) return ''
+  if (/^(https?:|data:|asset:|blob:)/i.test(path)) return path
+  return isTauri() ? convertFileSrc(path) : path
+})
+
+const musicUrl = computed(() => {
+  const path = settings.musicPath.trim()
+  if (!path) return ''
+  if (/^(https?:|data:|asset:|blob:)/i.test(path)) return path
+  return isTauri() ? convertFileSrc(path) : path
+})
+
+const hasBackground = computed(() => Boolean(backgroundUrl.value))
+const shellStyle = computed(() => ({
+  '--app-bg-image': backgroundUrl.value ? `url("${backgroundUrl.value}")` : 'none',
+  '--app-bg-opacity': String(settings.backgroundOpacity / 100),
+  '--app-bg-blur': `${settings.backgroundBlur}px`,
+}))
+
+async function playMusic(): Promise<void> {
+  const audio = audioEl.value
+  if (!audio || !musicUrl.value) return
+  audio.volume = settings.musicVolume / 100
+  try {
+    await audio.play()
+  } catch {
+    // Autoplay may be blocked; the status bar button remains available.
+  }
+}
+
+function toggleMusic(): void {
+  const audio = audioEl.value
+  if (!audio) return
+  if (audio.paused) {
+    void playMusic()
+  } else {
+    audio.pause()
+  }
+}
+
+watch(
+  musicUrl,
+  async () => {
+    await nextTick()
+    const audio = audioEl.value
+    if (!audio) return
+    audio.volume = settings.musicVolume / 100
+    if (settings.musicAutoplay && musicUrl.value) {
+      void playMusic()
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => settings.musicVolume,
+  (volume) => {
+    if (audioEl.value) audioEl.value.volume = volume / 100
+  },
+)
 
 const baseMenuItems = [
   { id: 'home', label: '首页', icon: 'home-20-regular', to: '/' },
@@ -43,7 +112,17 @@ const statusLabel = computed(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'has-background': hasBackground }" :style="shellStyle">
+    <audio
+      v-if="musicUrl"
+      ref="audioEl"
+      :src="musicUrl"
+      :loop="settings.musicLoop"
+      preload="metadata"
+      class="hidden-audio"
+      @play="musicPlaying = true"
+      @pause="musicPlaying = false"
+    />
     <AppTitleBar />
 
     <div class="app-body">
@@ -78,6 +157,16 @@ const statusLabel = computed(() => {
           {{ statusLabel }}
         </span>
         <span class="statusbar-spacer" />
+        <button
+          v-if="settings.musicPath"
+          class="music-toggle"
+          type="button"
+          :title="musicPlaying ? '让音乐先歇一会儿' : '放一点音乐'"
+          @click="toggleMusic"
+        >
+          <FluentIcon :icon="musicPlaying ? 'pause-20-regular' : 'play-20-regular'" :width="14" />
+          {{ musicPlaying ? '音乐在流' : '放点音乐' }}
+        </button>
         <span class="statusbar-item muted hotkey-hint">Enter 出发 · Esc 回来 · F5 刷新</span>
         <span class="statusbar-item muted">RipplesLauncher {{ app.appInfo?.version ?? '26.0.0' }}</span>
     </footer>
@@ -86,6 +175,7 @@ const statusLabel = computed(() => {
 
 <style scoped>
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -95,6 +185,52 @@ const statusLabel = computed(() => {
     radial-gradient(circle at 18% -12%, rgba(232, 93, 158, 0.08), transparent 42%),
     radial-gradient(circle at 100% 0%, rgba(199, 125, 255, 0.05), transparent 34%),
     var(--bg-base);
+}
+
+.app-shell::before {
+  content: '';
+  position: fixed;
+  inset: -30px;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--app-bg-image, none);
+  background-position: center;
+  background-size: cover;
+  opacity: var(--app-bg-opacity, 0.7);
+  filter: blur(var(--app-bg-blur, 0px));
+  transition: opacity 0.3s ease;
+}
+
+.app-shell.has-background {
+  background: color-mix(in srgb, var(--bg-base) 45%, transparent);
+}
+
+.app-titlebar,
+.app-body,
+.app-statusbar {
+  position: relative;
+  z-index: 1;
+}
+
+.hidden-audio {
+  display: none;
+}
+
+.music-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.music-toggle:hover {
+  text-decoration: underline;
 }
 
 .app-body {

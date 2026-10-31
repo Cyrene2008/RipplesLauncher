@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { bridge, isTauri } from '@/lib/bridge'
 import type {
   AppInfo,
+  AppNotice,
   InstanceSettings,
   InstanceSummary,
   JavaInfo,
@@ -28,6 +29,7 @@ export const useAppStore = defineStore('app', () => {
   const lastExit = ref<LaunchExit | null>(null)
   const launchStage = ref('')
   const launchProgress = ref(0)
+  const notice = ref<AppNotice | null>(null)
 
   const activeInstance = computed<InstanceSummary | null>(
     () => instances.value.find((item) => item.id === activeInstanceId.value) ?? null,
@@ -220,6 +222,14 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  function setNotice(value: AppNotice): void {
+    notice.value = value
+  }
+
+  function clearNotice(): void {
+    notice.value = null
+  }
+
   return {
     appInfo,
     javaList,
@@ -239,6 +249,9 @@ export const useAppStore = defineStore('app', () => {
     lastExit,
     launchStage,
     launchProgress,
+    notice,
+    setNotice,
+    clearNotice,
     initialize,
     refreshInstances,
     detectJava,

@@ -24,6 +24,7 @@ pub fn run() {
             commands::analyze_mods,
             commands::export_instance,
             commands::import_modpack,
+            commands::install_mod,
             commands::read_log_tail,
             commands::read_latest_crash_report,
             commands::reveal_path,

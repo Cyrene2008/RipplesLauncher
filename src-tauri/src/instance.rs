@@ -1112,6 +1112,36 @@ fn newest_log(logs_dir: &Path) -> Option<PathBuf> {
         })
 }
 
+pub fn install_mod(game_dir: &str, source_path: &str) -> Result<String, String> {
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err("这个世界好像不在原来的地方了……人家找不到它的文件夹。".to_string());
+    }
+    let source = PathBuf::from(source_path);
+    if !source.is_file() {
+        return Err("人家没有找到这个文件……它是不是已经不在原位了？".to_string());
+    }
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    if extension != "jar" && extension != "litemod" {
+        return Err("现在只把 .jar / .litemod 放进 mods ……".to_string());
+    }
+    let Some(file_name) = source.file_name() else {
+        return Err("这个文件没有名字，人家不知道怎么称呼它。".to_string());
+    };
+    let mods_dir = game_dir.join("mods");
+    fs::create_dir_all(&mods_dir).map_err(|error| error.to_string())?;
+    let target = mods_dir.join(file_name);
+    if target.exists() {
+        return Err("mods 里已经有一个同名的小家伙了……人家不想把它们弄混。".to_string());
+    }
+    fs::copy(&source, &target).map_err(|error| error.to_string())?;
+    Ok(target.to_string_lossy().to_string())
+}
+
 #[derive(Default)]
 struct ExportStats {
     files: usize,

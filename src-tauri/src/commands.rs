@@ -123,6 +123,11 @@ pub fn import_modpack(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn install_mod(game_dir: String, source_path: String) -> Result<String, String> {
+    instance::install_mod(&game_dir, &source_path)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn read_log_tail(game_dir: String, max_lines: Option<usize>) -> Result<LogTail, String> {
     instance::read_log_tail(&game_dir, max_lines.unwrap_or(240))
 }

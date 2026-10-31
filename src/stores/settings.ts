@@ -22,6 +22,13 @@ export interface SettingsState {
   checkUpdatesOnStart: boolean
   showAdvanced: boolean
   offlineUsername: string
+  backgroundImage: string
+  backgroundOpacity: number
+  backgroundBlur: number
+  musicPath: string
+  musicVolume: number
+  musicAutoplay: boolean
+  musicLoop: boolean
   favoriteInstances: string[]
   hiddenInstances: string[]
   settingsVersion: number
@@ -46,6 +53,13 @@ function freshDefaults(): SettingsState {
     checkUpdatesOnStart: true,
     showAdvanced: false,
     offlineUsername: 'Ripple',
+    backgroundImage: '',
+    backgroundOpacity: 70,
+    backgroundBlur: 0,
+    musicPath: '',
+    musicVolume: 50,
+    musicAutoplay: false,
+    musicLoop: true,
     favoriteInstances: [],
     hiddenInstances: [],
     settingsVersion: 1,

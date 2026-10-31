@@ -38,6 +38,20 @@ pub struct AppSettings {
     #[serde(default = "default_username")]
     pub offline_username: String,
     #[serde(default)]
+    pub background_image: String,
+    #[serde(default = "default_background_opacity")]
+    pub background_opacity: u32,
+    #[serde(default)]
+    pub background_blur: u32,
+    #[serde(default)]
+    pub music_path: String,
+    #[serde(default = "default_music_volume")]
+    pub music_volume: u32,
+    #[serde(default)]
+    pub music_autoplay: bool,
+    #[serde(default = "default_true")]
+    pub music_loop: bool,
+    #[serde(default)]
     pub favorite_instances: Vec<String>,
     #[serde(default)]
     pub hidden_instances: Vec<String>,
@@ -63,6 +77,13 @@ impl Default for AppSettings {
             check_updates_on_start: true,
             show_advanced: false,
             offline_username: default_username(),
+            background_image: String::new(),
+            background_opacity: default_background_opacity(),
+            background_blur: 0,
+            music_path: String::new(),
+            music_volume: default_music_volume(),
+            music_autoplay: false,
+            music_loop: true,
             favorite_instances: Vec::new(),
             hidden_instances: Vec::new(),
             settings_version: default_settings_version(),
@@ -99,6 +120,12 @@ fn default_true() -> bool {
 }
 fn default_username() -> String {
     "Ripple".to_string()
+}
+fn default_background_opacity() -> u32 {
+    70
+}
+fn default_music_volume() -> u32 {
+    50
 }
 fn default_settings_version() -> u32 {
     1
