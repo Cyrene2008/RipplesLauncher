@@ -61,6 +61,7 @@ bun run dev          # 浏览器预览（使用 mock 数据）
 bun run tauri:dev    # 桌面端开发
 bun run build        # 前端类型检查 + 生产构建
 bun run tauri:build  # 打包桌面应用
+bun run tauri:build -- --bundles nsis  # 只出 Windows NSIS 安装包
 ```
 
 其他脚本：
