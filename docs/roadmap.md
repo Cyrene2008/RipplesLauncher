@@ -148,11 +148,11 @@
 
 ### 3.1 账号
 
-- [ ] 离线：用户名、UUID、皮肤预览（本地）。
-- [ ] 微软：设备码 OAuth、XBL/XSTS、Minecraft profile；公开 client id；Token 存 OS 密钥库。
-- [ ] Authlib/Nide：作为可选插件，不内置第三方 agent jar；不保存明文密码。
+- [x] 离线：用户名、UUID；启动时注入。
+- [x] 微软：设备码 OAuth、XBL/XSTS、Minecraft profile、所有权校验、启动参数；⏳ AppID 白名单、Token 持久化/刷新。
+- [x] Authlib/Nide：账号页填写服务器/agent，启动时加 `-javaagent`；⏳ Yggdrasil 登录与令牌。
 - [ ] 皮肤：本地 PNG 校验、皮肤资源包生成、启用/停用。
-- [ ] 退出登录/清除凭据/隐私说明。
+- [x] 退出登录/清除会话；⏳ 持久化凭据与隐私说明。
 
 验收：不保存密码；Token 不出现在配置/日志；退出登录能清除凭据；离线模式不伪造正版。
 

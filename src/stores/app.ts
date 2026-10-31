@@ -203,6 +203,9 @@ export const useAppStore = defineStore('app', () => {
         extraJvmArgs: overrides?.jvmArgs ?? '',
         extraGameArgs: overrides?.gameArgs ?? '',
         javaMajor: java?.major ?? 0,
+        accountMode: settings.accountMode,
+        authlibAgentPath: settings.authlibAgentPath,
+        authlibServerUrl: settings.authlibServerUrl,
       })
       lastLaunchPid.value = result.pid
       if (lastExit.value?.pid !== result.pid) {

@@ -253,6 +253,9 @@ export const bridge = {
       extraJvmArgs: string
       extraGameArgs: string
       javaMajor: number
+      accountMode: string
+      authlibAgentPath: string
+      authlibServerUrl: string
     },
   ): Promise<LaunchResult> {
     return call(

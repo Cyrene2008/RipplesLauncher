@@ -30,10 +30,7 @@ struct PendingLogin {
 
 struct MicrosoftSession {
     account: AccountProfile,
-    #[allow(dead_code)]
-    access_token: String,
-    #[allow(dead_code)]
-    refresh_token: String,
+    minecraft_token: String,
     expires_at: Instant,
 }
 
@@ -73,6 +70,15 @@ pub struct AccountState {
     pub connected: bool,
     pub account: Option<AccountProfile>,
     pub expires_in: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchCredentials {
+    pub name: String,
+    pub uuid: String,
+    pub access_token: String,
+    pub xuid: String,
 }
 
 pub async fn begin_login(
@@ -243,21 +249,11 @@ pub async fn poll_login(registry: &AuthRegistry, session_id: &str) -> Result<Log
         .get("access_token")
         .and_then(Value::as_str)
         .ok_or_else(|| "微软没有把 access token 交给人家……".to_string())?;
-    let refresh_token = value
-        .get("refresh_token")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let expires_in = value
-        .get("expires_in")
-        .and_then(Value::as_u64)
-        .unwrap_or(3600);
-
-    let account = complete_chain(access_token, refresh_token).await?;
+    let (account, minecraft_token, minecraft_expires_in) = complete_chain(access_token).await?;
     let session = MicrosoftSession {
         account: account.clone(),
-        access_token: access_token.to_string(),
-        refresh_token: refresh_token.to_string(),
-        expires_at: Instant::now() + Duration::from_secs(expires_in),
+        minecraft_token,
+        expires_at: Instant::now() + Duration::from_secs(minecraft_expires_in),
     };
     *registry
         .session
@@ -306,10 +302,29 @@ pub fn logout(registry: &AuthRegistry) -> Result<(), String> {
     Ok(())
 }
 
-async fn complete_chain(access_token: &str, refresh_token: &str) -> Result<AccountProfile, String> {
+pub fn launch_credentials(registry: &AuthRegistry) -> Result<LaunchCredentials, String> {
+    let session = registry
+        .session
+        .lock()
+        .map_err(|_| "账号抽屉被谁拿走了……人家暂时打不开。".to_string())?;
+    let Some(session) = session.as_ref() else {
+        return Err("还没有登录微软账号……先去「账号」页把门推开，好吗？".to_string());
+    };
+    if session.expires_at <= Instant::now() {
+        return Err("微软会话已经过期了……去「账号」页重新登录一次，人家再陪你出发。".to_string());
+    }
+    Ok(LaunchCredentials {
+        name: session.account.name.clone(),
+        uuid: session.account.uuid.clone(),
+        access_token: session.minecraft_token.clone(),
+        xuid: session.account.xuid.clone(),
+    })
+}
+
+async fn complete_chain(access_token: &str) -> Result<(AccountProfile, String, u64), String> {
     let (xbl_token, _uhs, xuid) = xbox_authenticate(access_token).await?;
     let (xsts_token, xsts_uhs, xsts_xuid) = xsts_authorize(&xbl_token).await?;
-    let minecraft_token = minecraft_login(&xsts_uhs, &xsts_token).await?;
+    let (minecraft_token, minecraft_expires_in) = minecraft_login(&xsts_uhs, &xsts_token).await?;
     verify_ownership(&minecraft_token).await?;
     let mut profile = fetch_profile(&minecraft_token).await?;
     if profile.xuid.is_empty() {
@@ -322,8 +337,7 @@ async fn complete_chain(access_token: &str, refresh_token: &str) -> Result<Accou
     if profile.name.is_empty() {
         return Err("登录成功了，可是人家没有在档案里找到你的名字……".to_string());
     }
-    let _ = refresh_token;
-    Ok(profile)
+    Ok((profile, minecraft_token, minecraft_expires_in))
 }
 
 async fn xbox_authenticate(access_token: &str) -> Result<(String, String, String), String> {
@@ -373,7 +387,7 @@ async fn xsts_authorize(xbl_token: &str) -> Result<(String, String, String), Str
     Ok((token.to_string(), uhs, xuid))
 }
 
-async fn minecraft_login(uhs: &str, xsts_token: &str) -> Result<String, String> {
+async fn minecraft_login(uhs: &str, xsts_token: &str) -> Result<(String, u64), String> {
     let body = json!({
         "identityToken": format!("XBL3.0 x={uhs};{xsts_token}")
     });
@@ -399,7 +413,11 @@ async fn minecraft_login(uhs: &str, xsts_token: &str) -> Result<String, String> 
         .get("access_token")
         .and_then(Value::as_str)
         .ok_or_else(|| "Minecraft Services 没有把 access token 交给人家……".to_string())?;
-    Ok(token.to_string())
+    let expires_in = value
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(86_400);
+    Ok((token.to_string(), expires_in))
 }
 
 async fn verify_ownership(minecraft_token: &str) -> Result<(), String> {

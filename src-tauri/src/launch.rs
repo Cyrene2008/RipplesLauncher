@@ -124,7 +124,22 @@ pub fn spawn(
         ));
     }
 
-    let uuid = offline_uuid(&options.username);
+    let uuid = if options.auth_uuid.trim().is_empty() {
+        offline_uuid(&options.username)
+    } else {
+        options.auth_uuid.clone()
+    };
+    let access_token = if options.access_token.trim().is_empty() {
+        "0".to_string()
+    } else {
+        options.access_token.clone()
+    };
+    let user_type = if options.user_type.trim().is_empty() {
+        "legacy".to_string()
+    } else {
+        options.user_type.clone()
+    };
+    let xuid = options.xuid.clone();
     let placeholders = build_placeholders(
         &game_dir,
         &natives_dir,
@@ -136,6 +151,9 @@ pub fn spawn(
         &asset_index,
         &effective.id,
         &uuid,
+        &access_token,
+        &user_type,
+        &xuid,
         options,
     );
 
@@ -153,6 +171,26 @@ pub fn spawn(
     jvm_args.push("-Dlog4j2.formatMsgNoLookups=true".to_string());
     jvm_args.push("-Dminecraft.launcher.brand=RipplesLauncher".to_string());
     jvm_args.push("-Dminecraft.launcher.version=26.0.0".to_string());
+
+    if options.account_mode == "authlib" {
+        let agent = options.authlib_agent_path.trim();
+        let server = options.authlib_server_url.trim();
+        if agent.is_empty() || server.is_empty() {
+            return Err(
+                "第三方认证还缺 agent jar 或服务器地址……去「账号」页把它们补上，好吗？".to_string(),
+            );
+        }
+        if !Path::new(agent).is_file() {
+            return Err(
+                "authlib-injector.jar 好像不在原来的地方了……去「账号」页重新选一次，好吗？"
+                    .to_string(),
+            );
+        }
+        if !(server.starts_with("http://") || server.starts_with("https://")) {
+            return Err("认证服务器地址要以 http:// 或 https:// 开头……人家不敢乱连。".to_string());
+        }
+        jvm_args.push(format!("-javaagent:{agent}={server}"));
+    }
 
     let has_classpath = jvm_args.iter().any(|argument| {
         argument.contains("${classpath}") || argument == "-cp" || argument == "-classpath"
@@ -191,8 +229,11 @@ pub fn spawn(
     ensure_game_flag(&mut game_args, "--assetsDir", &assets_dir.to_string_lossy());
     ensure_game_flag(&mut game_args, "--assetIndex", &asset_index);
     ensure_game_flag(&mut game_args, "--uuid", &uuid);
-    ensure_game_flag(&mut game_args, "--accessToken", "0");
-    ensure_game_flag(&mut game_args, "--userType", "legacy");
+    ensure_game_flag(&mut game_args, "--accessToken", &access_token);
+    ensure_game_flag(&mut game_args, "--userType", &user_type);
+    if !xuid.is_empty() {
+        ensure_game_flag(&mut game_args, "--xuid", &xuid);
+    }
     ensure_game_flag(&mut game_args, "--versionType", "RipplesLauncher");
     ensure_game_flag(&mut game_args, "--userProperties", "{}");
     if options.width > 0 && options.height > 0 {
@@ -729,6 +770,9 @@ fn build_placeholders(
     asset_index: &str,
     version_name: &str,
     uuid: &str,
+    access_token: &str,
+    user_type: &str,
+    xuid: &str,
     options: &LaunchOptions,
 ) -> HashMap<String, String> {
     let mut values = HashMap::new();
@@ -772,14 +816,17 @@ fn build_placeholders(
     );
     values.insert("auth_player_name".to_string(), options.username.clone());
     values.insert("auth_uuid".to_string(), uuid.to_string());
-    values.insert("auth_access_token".to_string(), "0".to_string());
-    values.insert("access_token".to_string(), "0".to_string());
-    values.insert("auth_session".to_string(), format!("token:0:{uuid}"));
-    values.insert("user_type".to_string(), "legacy".to_string());
+    values.insert("auth_access_token".to_string(), access_token.to_string());
+    values.insert("access_token".to_string(), access_token.to_string());
+    values.insert(
+        "auth_session".to_string(),
+        format!("token:{access_token}:{uuid}"),
+    );
+    values.insert("user_type".to_string(), user_type.to_string());
     values.insert("user_properties".to_string(), "{}".to_string());
     values.insert("profile_name".to_string(), options.username.clone());
     values.insert("clientid".to_string(), String::new());
-    values.insert("auth_xuid".to_string(), String::new());
+    values.insert("auth_xuid".to_string(), xuid.to_string());
     values.insert("resolution_width".to_string(), options.width.to_string());
     values.insert("resolution_height".to_string(), options.height.to_string());
     values.insert("quickPlayPath".to_string(), String::new());

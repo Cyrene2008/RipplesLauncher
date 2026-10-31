@@ -49,7 +49,11 @@ const initial = computed(() => {
 })
 
 const sessionLabel = computed(() => {
-  if (connected.value) return `本次会话有效 · 约 ${Math.ceil(account.state.expiresIn / 60)} 分钟`
+  if (connected.value) {
+    const minutes = Math.ceil(account.state.expiresIn / 60)
+    const span = minutes >= 60 ? `${Math.ceil(minutes / 60)} 小时` : `${minutes} 分钟`
+    return `本次会话有效 · 约 ${span}`
+  }
   if (profile.value) return '档案还在，但这次会话需要重新登录'
   return '还没有登录'
 })
@@ -138,7 +142,7 @@ onBeforeUnmount(() => {
     <FluentCard class="account-mode-card">
       <div class="account-mode-copy">
         <div class="account-kicker">这次想走哪条路？</div>
-        <p>选中的路会决定账号；正版和第三方的启动参数还在收尾，目前启动仍走离线档案。</p>
+        <p>选中的路会决定账号和启动参数，不会替你把世界搬走。</p>
       </div>
       <FluentSegmented v-model="mode" :items="modeOptions" />
     </FluentCard>
@@ -278,7 +282,7 @@ onBeforeUnmount(() => {
           <FluentButton variant="secondary" size="sm" @click="pickAgent">选择文件</FluentButton>
         </div>
         <p class="account-hint">
-          启动器不内置、不分发 agent jar；需要伙伴自己提供。参数接入还在收尾，暂时不会真的改变启动链。
+          启动器不内置、不分发 agent jar；需要伙伴自己提供。启动时会把 `-javaagent` 交给 JVM，不会改写服务器。
         </p>
         <FluentInfoBar
           v-if="pickError"

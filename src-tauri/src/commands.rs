@@ -195,10 +195,19 @@ pub fn open_url(url: String) -> Result<(), String> {
 pub fn launch_instance(
     app: AppHandle,
     registry: State<'_, LaunchRegistry>,
+    auth_registry: State<'_, auth::AuthRegistry>,
     game_dir: String,
     instance_id: String,
-    options: LaunchOptions,
+    mut options: LaunchOptions,
 ) -> Result<LaunchResult, String> {
+    if options.account_mode == "microsoft" {
+        let credentials = auth::launch_credentials(auth_registry.inner())?;
+        options.username = credentials.name;
+        options.auth_uuid = credentials.uuid;
+        options.access_token = credentials.access_token;
+        options.user_type = "msa".to_string();
+        options.xuid = credentials.xuid;
+    }
     let (result, mut child) = launch::spawn(&game_dir, &instance_id, &options)?;
     let pid = result.pid;
     let flag = Arc::new(AtomicBool::new(false));

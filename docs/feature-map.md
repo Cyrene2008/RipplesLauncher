@@ -275,11 +275,11 @@ PCL2 的联机页有创建/加入房间、邀请码、延迟/人数/端口、Eas
 
 | 能力 | PCL2 | RL 现状/计划 |
 |---|---|---|
-| 离线 | 用户名、确定性 UUID、皮肤类型 | 🟡 用户名 + Java 离线 UUID；⏳ 皮肤 |
-| 微软 | OAuth 设备码、XBL/XSTS、Minecraft profile、Token 缓存 | ⏳ 需要注册公开 client id；Token 放 OS 凭据库；不做密码保存 |
-| Nide / Authlib | 用户名/密码、服务器、agent jar | ⏳ 可选插件；不内置第三方 agent jar，不保存明文密码 |
-| 皮肤 | 正版皮肤、离线自定义皮肤、皮肤资源包 | ⏳ 本地皮肤预览与资源包生成；不抓取远程皮肤 |
-| 凭据 | PCL 用 DES + 固定 IV + 识别码派生 | ⛔ 不复刻；RL 用 OS 凭据库（DPAPI/Credential Manager）+ 引用式配置 |
+| 离线 | 用户名、确定性 UUID、皮肤类型 | 🟡 用户名 + Java 离线 UUID；启动时注入；⏳ 皮肤 |
+| 微软 | OAuth 设备码、XBL/XSTS、Minecraft profile、Token 缓存 | 🟡 设备码登录、XBL/XSTS、所有权校验、profile、启动参数已接；⏳ Mojang AppID 白名单、Token 持久化/刷新 |
+| Nide / Authlib | 用户名/密码、服务器、agent jar | 🟡 服务器/agent 输入与 `-javaagent` 启动参数；⏳ Yggdrasil 登录与令牌 |
+| 皮肤 | 正版皮肤、离线自定义皮肤、皮肤资源包 | 🟡 正版 profile 皮肤显示；⏳ 本地皮肤预览与资源包 |
+| 凭据 | PCL 用 DES + 固定 IV + 识别码派生 | 🟡 当前仅会话内存，不落盘；⏳ OS 凭据库（DPAPI/Credential Manager） |
 
 ---
 

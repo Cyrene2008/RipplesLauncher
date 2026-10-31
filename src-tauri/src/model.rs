@@ -122,6 +122,20 @@ pub struct LaunchOptions {
     pub extra_game_args: String,
     #[serde(default)]
     pub java_major: u32,
+    #[serde(default)]
+    pub account_mode: String,
+    #[serde(default)]
+    pub auth_uuid: String,
+    #[serde(default)]
+    pub access_token: String,
+    #[serde(default)]
+    pub user_type: String,
+    #[serde(default)]
+    pub xuid: String,
+    #[serde(default)]
+    pub authlib_agent_path: String,
+    #[serde(default)]
+    pub authlib_server_url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
