@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import { convertFileSrc } from '@tauri-apps/api/core'
-import { FluentIcon } from 'vue-fluent-widgets'
+import { FluentIcon, FluentMediaPlayer } from 'vue-fluent-widgets'
 import AppTitleBar from '@/components/AppTitleBar.vue'
 import TopPivot from '@/components/TopPivot.vue'
+import defaultMusic from '@/assets/audio/loop.wav'
+import musicPoster from '@/assets/brand/cyrene-avatar.jpg'
 import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 
 const app = useAppStore()
 const settings = useSettingsStore()
-const audioEl = ref<HTMLAudioElement | null>(null)
 const musicPlaying = ref(false)
+const musicOpen = ref(false)
+const musicPlayerRef = ref<{
+  play: () => Promise<boolean>
+  pause: () => void
+  el: HTMLElement | null
+} | null>(null)
 
 const backgroundUrl = computed(() => {
   const path = settings.backgroundImage.trim()
@@ -23,9 +30,15 @@ const backgroundUrl = computed(() => {
 
 const musicUrl = computed(() => {
   const path = settings.musicPath.trim()
-  if (!path) return ''
+  if (!path) return defaultMusic
   if (/^(https?:|data:|asset:|blob:)/i.test(path)) return path
   return isTauri() ? convertFileSrc(path) : path
+})
+
+const musicTitle = computed(() => {
+  const path = settings.musicPath.trim()
+  if (!path) return 'loop'
+  return path.split(/[\\/]/).pop() || '自定义音乐'
 })
 
 const hasBackground = computed(() => Boolean(backgroundUrl.value))
@@ -38,47 +51,108 @@ const shellStyle = computed(() => ({
     settings.backgroundBlur > 0 ? `blur(${settings.backgroundBlur}px)` : 'none',
 }))
 
+function musicElement(): HTMLMediaElement | null {
+  return (
+    (musicPlayerRef.value?.el?.querySelector('audio, video') as HTMLMediaElement | null) ??
+    null
+  )
+}
+
+function applyMusicVolume(): void {
+  const element = musicElement()
+  if (element) {
+    element.volume = Math.min(1, Math.max(0, settings.musicVolume / 100))
+  }
+}
+
+function canPlayMusic(): boolean {
+  return (
+    settings.musicEnabled &&
+    app.launchState !== 'running' &&
+    document.visibilityState !== 'hidden' &&
+    document.hasFocus()
+  )
+}
+
 async function playMusic(): Promise<void> {
-  const audio = audioEl.value
-  if (!audio || !musicUrl.value) return
-  audio.volume = settings.musicVolume / 100
+  if (!canPlayMusic() || !musicPlayerRef.value) return
+  applyMusicVolume()
   try {
-    await audio.play()
+    await musicPlayerRef.value.play()
   } catch {
-    // Autoplay may be blocked; the status bar button remains available.
+    // Autoplay may be blocked until the first click.
+  }
+}
+
+function pauseMusic(): void {
+  musicPlayerRef.value?.pause()
+}
+
+function syncMusic(): void {
+  if (canPlayMusic()) {
+    void playMusic()
+  } else {
+    pauseMusic()
   }
 }
 
 function toggleMusic(): void {
-  const audio = audioEl.value
-  if (!audio) return
-  if (audio.paused) {
+  musicOpen.value = !musicOpen.value
+  if (musicOpen.value) void playMusic()
+}
+
+function onMusicFocus(): void {
+  syncMusic()
+}
+
+function onMusicBlur(): void {
+  pauseMusic()
+}
+
+function onMusicVisibility(): void {
+  syncMusic()
+}
+
+function unlockMusic(): void {
+  if (settings.musicEnabled && document.hasFocus()) {
     void playMusic()
-  } else {
-    audio.pause()
   }
 }
 
 watch(
-  musicUrl,
+  [
+    () => settings.musicEnabled,
+    () => settings.musicVolume,
+    () => settings.musicLoop,
+    () => app.launchState,
+    musicUrl,
+  ],
   async () => {
     await nextTick()
-    const audio = audioEl.value
-    if (!audio) return
-    audio.volume = settings.musicVolume / 100
-    if (settings.musicAutoplay && musicUrl.value) {
-      void playMusic()
-    }
+    applyMusicVolume()
+    syncMusic()
   },
   { immediate: true },
 )
 
-watch(
-  () => settings.musicVolume,
-  (volume) => {
-    if (audioEl.value) audioEl.value.volume = volume / 100
-  },
-)
+onMounted(() => {
+  window.addEventListener('focus', onMusicFocus)
+  window.addEventListener('blur', onMusicBlur)
+  document.addEventListener('visibilitychange', onMusicVisibility)
+  document.addEventListener('pointerdown', unlockMusic, { once: true })
+  void nextTick(() => {
+    applyMusicVolume()
+    syncMusic()
+  })
+})
+
+onUnmounted(() => {
+  window.removeEventListener('focus', onMusicFocus)
+  window.removeEventListener('blur', onMusicBlur)
+  document.removeEventListener('visibilitychange', onMusicVisibility)
+  document.removeEventListener('pointerdown', unlockMusic)
+  pauseMusic()
+})
 
 const statusLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在替你整理行囊……'
@@ -92,16 +166,34 @@ const statusLabel = computed(() => {
 
 <template>
   <div class="app-shell" :class="{ 'has-background': hasBackground }" :style="shellStyle">
-    <audio
-      v-if="musicUrl"
-      ref="audioEl"
-      :src="musicUrl"
-      :loop="settings.musicLoop"
-      preload="metadata"
-      class="hidden-audio"
-      @play="musicPlaying = true"
-      @pause="musicPlaying = false"
-    />
+    <div v-show="musicOpen" class="mini-player-popover">
+      <div class="mini-player-head">
+        <span>背景音乐</span>
+        <span class="mini-player-builtin">{{ settings.musicPath ? '自定义' : '内置 · 不可删除' }}</span>
+        <button type="button" class="mini-player-close" title="收起播放器" @click="musicOpen = false">
+          <FluentIcon icon="dismiss-16-regular" :width="13" />
+        </button>
+      </div>
+      <FluentMediaPlayer
+        ref="musicPlayerRef"
+        :key="musicUrl"
+        :src="musicUrl"
+        type="audio"
+        :poster="musicPoster"
+        :title="musicTitle"
+        artist="Cyrene"
+        subtitle="RipplesLauncher · 背景音乐"
+        :volume="settings.musicVolume / 100"
+        :loop="settings.musicLoop"
+        :show-minimize="true"
+        :show-playback-rate="false"
+        :show-picture-in-picture="false"
+        :show-loop="true"
+        @play="musicPlaying = true"
+        @pause="musicPlaying = false"
+        @minimize="musicOpen = false"
+      />
+    </div>
     <AppTitleBar />
     <TopPivot />
 
@@ -120,18 +212,30 @@ const statusLabel = computed(() => {
         </span>
         <span class="statusbar-spacer" />
         <button
-          v-if="settings.musicPath"
+          v-if="settings.musicEnabled"
           class="music-toggle"
           type="button"
-          :aria-label="musicPlaying ? '暂停背景音乐' : '播放背景音乐'"
-          :title="musicPlaying ? '让音乐先歇一会儿' : '放一点音乐'"
+          :aria-label="musicOpen ? '收起背景音乐播放器' : '展开背景音乐播放器'"
+          :title="musicOpen ? '把播放器轻轻收起来' : '打开背景音乐'"
           @click="toggleMusic"
         >
-          <FluentIcon :icon="musicPlaying ? 'pause-20-regular' : 'play-20-regular'" :width="14" />
+          <FluentIcon :icon="musicPlaying ? 'music-note-2-20-filled' : 'music-note-2-20-regular'" :width="14" />
           {{ musicPlaying ? '音乐在流' : '放点音乐' }}
         </button>
 
     </footer>
+
+    <button
+      v-if="settings.musicEnabled"
+      class="music-fab"
+      type="button"
+      :class="{ live: musicPlaying }"
+      :aria-label="musicOpen ? '收起背景音乐播放器' : '打开背景音乐播放器'"
+      :title="musicOpen ? '收起播放器' : '打开背景音乐'"
+      @click="toggleMusic"
+    >
+      <FluentIcon icon="music-note-2-20-filled" :width="18" />
+    </button>
   </div>
 </template>
 
@@ -203,6 +307,83 @@ const statusLabel = computed(() => {
 
 .music-toggle:hover {
   text-decoration: underline;
+}
+
+.music-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 44px;
+  z-index: 61;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card-solid) 82%, transparent);
+  color: var(--accent);
+  box-shadow: var(--shadow-8);
+  cursor: pointer;
+  backdrop-filter: var(--app-bg-blur-filter, none);
+}
+
+.music-fab.live {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-card-solid));
+}
+
+.mini-player-popover {
+  position: fixed;
+  right: 18px;
+  bottom: 88px;
+  z-index: 60;
+  width: min(360px, calc(100vw - 36px));
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-card-solid) 94%, transparent);
+  box-shadow: var(--shadow-8);
+  backdrop-filter: var(--app-bg-blur-filter, none);
+}
+
+.mini-player-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mini-player-builtin {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+.mini-player-close {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.mini-player-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.mini-player-popover :deep(.fluent-media-player) {
+  width: 100%;
+  max-height: 300px;
 }
 
 .app-body {

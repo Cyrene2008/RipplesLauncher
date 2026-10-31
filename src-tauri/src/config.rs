@@ -84,6 +84,8 @@ pub struct AppSettings {
     pub music_path: String,
     #[serde(default = "default_music_volume")]
     pub music_volume: u32,
+    #[serde(default = "default_true")]
+    pub music_enabled: bool,
     #[serde(default)]
     pub music_autoplay: bool,
     #[serde(default = "default_true")]
@@ -130,7 +132,8 @@ impl Default for AppSettings {
             background_blur: 0,
             music_path: String::new(),
             music_volume: default_music_volume(),
-            music_autoplay: false,
+            music_enabled: true,
+            music_autoplay: true,
             music_loop: true,
             favorite_instances: Vec::new(),
             hidden_instances: Vec::new(),
@@ -184,7 +187,7 @@ fn default_background_opacity() -> u32 {
     70
 }
 fn default_music_volume() -> u32 {
-    50
+    10
 }
 fn default_settings_version() -> u32 {
     1

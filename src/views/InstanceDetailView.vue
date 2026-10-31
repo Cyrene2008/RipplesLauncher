@@ -2,7 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { Menu, MenuItem } from '@tauri-apps/api/menu'
 import ModInstallDialog from '@/components/ModInstallDialog.vue'
+import ModLookupDialog from '@/components/ModLookupDialog.vue'
 import {
   FluentButton,
   FluentCard,
@@ -45,8 +47,12 @@ const loadingResources = ref(false)
 const resourceError = ref('')
 const modDialogOpen = ref(false)
 const modDialogProject = ref<InstallProject | null>(null)
+const modLookupOpen = ref(false)
+const modLookupTarget = ref<ResourceEntry | null>(null)
 const modMenu = ref<{ item: ResourceEntry; x: number; y: number } | null>(null)
+let nativeModMenu: Menu | null = null
 const modFilter = ref<'all' | 'enabled' | 'disabled' | 'updatable'>('all')
+const modSearch = ref('')
 const updatablePaths = ref<string[]>([])
 const checkingUpdates = ref(false)
 const updateProgress = ref({ done: 0, total: 0 })
@@ -94,11 +100,20 @@ const allSelected = computed(
 
 const visibleResources = computed(() => {
   if (tab.value !== 'mod') return resources.value
-  const mods = resources.value.filter((item) => item.kind === 'mod')
-  if (modFilter.value === 'enabled') return mods.filter((item) => item.enabled)
-  if (modFilter.value === 'disabled') return mods.filter((item) => !item.enabled)
+  let mods = resources.value.filter((item) => item.kind === 'mod')
+  if (modFilter.value === 'enabled') mods = mods.filter((item) => item.enabled)
+  if (modFilter.value === 'disabled') mods = mods.filter((item) => !item.enabled)
   if (modFilter.value === 'updatable') {
-    return mods.filter((item) => updatablePaths.value.includes(item.path))
+    mods = mods.filter((item) => updatablePaths.value.includes(item.path))
+  }
+  const term = modSearch.value.trim().toLowerCase()
+  if (term) {
+    mods = mods.filter((item) =>
+      [item.name, item.modId ?? '', item.path, item.description]
+        .join(' ')
+        .toLowerCase()
+        .includes(term),
+    )
   }
   return mods
 })
@@ -394,6 +409,7 @@ watch(
 
 watch(tab, (value) => {
   modFilter.value = 'all'
+  modSearch.value = ''
   selectedPaths.value = []
   const nextQuery = value === 'overview' ? {} : { tab: value }
   if (String(route.query.tab ?? '') !== String(nextQuery.tab ?? '')) {
@@ -445,8 +461,30 @@ function downloadMods(): void {
   })
 }
 
-function openModMenu(item: ResourceEntry, event: MouseEvent): void {
+async function openModMenu(item: ResourceEntry, event: MouseEvent): Promise<void> {
   if (item.kind !== 'mod') return
+  event.preventDefault()
+  if (isTauri()) {
+    try {
+      const details = await MenuItem.new({
+        text: '详情 / 更新',
+        action: () => openModDetails(item),
+      })
+      const toggle = await MenuItem.new({
+        text: item.enabled ? '临时禁用 Mod' : '重新启用',
+        action: () => {
+          void toggleResource(item)
+        },
+      })
+      const menu = await Menu.new({ items: [details, toggle] })
+      void nativeModMenu?.close()
+      nativeModMenu = menu
+      await menu.popup()
+      return
+    } catch {
+      // Fall back to the in-window menu if the native menu cannot open.
+    }
+  }
   modMenu.value = { item, x: event.clientX, y: event.clientY }
 }
 
@@ -454,34 +492,19 @@ function closeModMenu(): void {
   modMenu.value = null
 }
 
-async function openModDetails(item: ResourceEntry): Promise<void> {
+function openModDetails(item: ResourceEntry): void {
   const current = instance.value
   if (!current || item.kind !== 'mod') return
   closeModMenu()
   resourceError.value = ''
   app.setActiveInstance(current.id)
-  try {
-    const result = await bridge.searchModrinth({
-      projectType: 'mod',
-      query: item.modId || item.name,
-      gameVersion: current.version,
-      loader: current.loader.toLowerCase(),
-      category: '',
-      limit: 8,
-    })
-    const needle = (item.modId || item.name).toLowerCase()
-    const hit =
-      result.hits.find((candidate) => candidate.slug.toLowerCase() === needle) ??
-      result.hits[0]
-    if (!hit) {
-      resourceError.value = `Modrinth 上没有找到「${item.name}」对应的项目……`
-      return
-    }
-    modDialogProject.value = { ...hit, source: 'modrinth' }
-    modDialogOpen.value = true
-  } catch (error) {
-    resourceError.value = error instanceof Error ? error.message : String(error)
-  }
+  modLookupTarget.value = item
+  modLookupOpen.value = true
+}
+
+function selectLookupProject(project: InstallProject): void {
+  modDialogProject.value = project
+  modDialogOpen.value = true
 }
 
 function normalizeVersion(value?: string): string {
@@ -1005,24 +1028,32 @@ function launch(): void {
         </div>
 
         <div v-if="tab === 'mod'" class="mod-filter">
+          <div class="mod-search-row">
+            <FluentTextBox
+              v-model="modSearch"
+              placeholder="搜索模组名称、modId 或文件名……"
+              clearable
+              class="mod-search-box"
+            />
+            <FluentButton
+              variant="secondary"
+              size="sm"
+              :disabled="checkingUpdates"
+              @click="checkUpdates"
+            >
+              <FluentIcon icon="arrow-clockwise-20-regular" :width="14" />
+              {{
+                checkingUpdates
+                  ? `正在检查 ${updateProgress.done}/${updateProgress.total}……`
+                  : '检查更新'
+              }}
+            </FluentButton>
+          </div>
           <SegmentedControl
             v-model="modFilterModel"
             :items="modFilterOptions"
             aria-label="模组筛选"
           />
-          <FluentButton
-            variant="secondary"
-            size="sm"
-            :disabled="checkingUpdates"
-            @click="checkUpdates"
-          >
-            <FluentIcon icon="arrow-clockwise-20-regular" :width="14" />
-            {{
-              checkingUpdates
-                ? `正在检查 ${updateProgress.done}/${updateProgress.total}……`
-                : '检查更新'
-            }}
-          </FluentButton>
         </div>
 
         <FluentCard v-if="tab === 'mod' && modIssues.length" class="mod-issues">
@@ -1210,6 +1241,15 @@ function launch(): void {
       </div>
     </div>
   </Teleport>
+
+  <ModLookupDialog
+    :open="modLookupOpen"
+    :mod="modLookupTarget"
+    :game-version="instance?.version ?? ''"
+    :loader="instance?.loader.toLowerCase() ?? ''"
+    @close="modLookupOpen = false"
+    @select="selectLookupProject"
+  />
 
   <ModInstallDialog
     v-model:open="modDialogOpen"
@@ -1518,18 +1558,29 @@ function launch(): void {
 
 .mod-filter {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
   margin: 10px 0 12px;
 }
 
-.mod-filter :deep(.segmented-control) {
+.mod-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mod-search-box {
   flex: 1;
   min-width: 0;
 }
 
-.mod-filter .fluent-button {
+.mod-search-row .fluent-button {
   flex-shrink: 0;
+}
+
+.mod-filter :deep(.segmented-control) {
+  width: 100%;
+  min-width: 0;
 }
 
 .mod-issues {

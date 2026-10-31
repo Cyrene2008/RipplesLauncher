@@ -49,6 +49,7 @@ export interface SettingsState {
   backgroundBlur: number
   musicPath: string
   musicVolume: number
+  musicEnabled: boolean
   musicAutoplay: boolean
   musicLoop: boolean
   favoriteInstances: string[]
@@ -91,8 +92,9 @@ function freshDefaults(): SettingsState {
     backgroundOpacity: 70,
     backgroundBlur: 0,
     musicPath: '',
-    musicVolume: 50,
-    musicAutoplay: false,
+    musicVolume: 10,
+    musicEnabled: true,
+    musicAutoplay: true,
     musicLoop: true,
     favoriteInstances: [],
     hiddenInstances: [],

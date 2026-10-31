@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterView } from 'vue-router'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { FluentIcon, FluentInfoBar, FluentTheme } from 'vue-fluent-widgets'
-import { isTauri } from '@/lib/bridge'
+import { isTauri, bridge } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useAccountStore } from '@/stores/account'
 import { useDownloadStore } from '@/stores/download'
@@ -38,11 +38,28 @@ watchEffect(() => {
 useHotkeys()
 const { dragging } = useFileDrop()
 
+let heartbeatTimer: number | undefined
+
+function blockContextMenu(event: MouseEvent): void {
+  const target = event.target
+  if (
+    target instanceof HTMLElement &&
+    target.closest('input, textarea, [contenteditable="true"]')
+  ) {
+    return
+  }
+  event.preventDefault()
+}
+
 onMounted(async () => {
   media = window.matchMedia('(prefers-color-scheme: dark)')
   systemDark.value = media.matches
   media.addEventListener('change', onSystemTheme)
+  document.addEventListener('contextmenu', blockContextMenu)
   if (isTauri()) {
+    heartbeatTimer = window.setInterval(() => {
+      void bridge.webviewHeartbeat()
+    }, 10_000)
     try {
       await getCurrentWebview().setZoom(1.07)
     } catch {
@@ -55,10 +72,13 @@ onMounted(async () => {
     void account.restore()
   }
   await app.initialize()
+  void bridge.webviewHeartbeat()
 })
 
 onUnmounted(() => {
   media?.removeEventListener('change', onSystemTheme)
+  document.removeEventListener('contextmenu', blockContextMenu)
+  if (heartbeatTimer) window.clearInterval(heartbeatTimer)
 })
 </script>
 

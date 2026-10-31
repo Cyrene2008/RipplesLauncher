@@ -335,13 +335,16 @@ function findJava(): void {
       <div class="inline-control">
         <FluentTextBox
           v-model="settings.musicPath"
-          placeholder="音乐路径，或 https:// URL"
+          placeholder="留空使用内置 loop.wav；也可以填自定义路径"
           clearable
           class="grow"
         />
         <FluentButton variant="secondary" @click="pickMusic">选择音乐</FluentButton>
-        <FluentButton variant="subtle" @click="settings.musicPath = ''">清空</FluentButton>
+        <FluentButton variant="subtle" @click="settings.musicPath = ''">恢复内置</FluentButton>
       </div>
+      <p v-if="!settings.musicPath" class="music-builtin-note">
+        内置曲目「loop」会随启动器一起打包，不能删除；想换歌就选自己的文件。
+      </p>
       <div class="media-sliders">
         <div class="media-slider">
           <span>音量</span>
@@ -357,7 +360,10 @@ function findJava(): void {
         </div>
       </div>
       <div class="media-toggles">
-        <FluentToggleSwitch v-model="settings.musicAutoplay" label="启动时自动播放" />
+        <FluentToggleSwitch
+          v-model="settings.musicEnabled"
+          label="启动器在前台时播放背景音乐"
+        />
         <FluentToggleSwitch v-model="settings.musicLoop" label="循环播放" />
       </div>
     </FluentSettingsCard>
@@ -708,6 +714,13 @@ function findJava(): void {
   gap: 18px;
   margin-top: 14px;
   flex-wrap: wrap;
+}
+
+.music-builtin-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.6;
 }
 
 .memory-value {

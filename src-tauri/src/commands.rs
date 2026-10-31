@@ -21,12 +21,45 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Default, Clone)]
 pub struct LaunchRegistry {
     processes: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
+}
+
+#[derive(Clone)]
+pub struct WebviewHealth {
+    last: Arc<Mutex<Instant>>,
+}
+
+impl Default for WebviewHealth {
+    fn default() -> Self {
+        Self {
+            last: Arc::new(Mutex::new(Instant::now())),
+        }
+    }
+}
+
+impl WebviewHealth {
+    pub fn touch(&self) {
+        if let Ok(mut last) = self.last.lock() {
+            *last = Instant::now();
+        }
+    }
+
+    pub fn stale_for(&self) -> Duration {
+        self.last
+            .lock()
+            .map(|last| last.elapsed())
+            .unwrap_or_default()
+    }
+}
+
+#[tauri::command]
+pub fn webview_heartbeat(state: State<'_, WebviewHealth>) {
+    state.touch();
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -83,74 +116,105 @@ pub fn get_app_info() -> AppInfo {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn detect_java() -> Result<Vec<JavaInfo>, String> {
-    java::detect_java()
+pub async fn detect_java() -> Result<Vec<JavaInfo>, String> {
+    tauri::async_runtime::spawn_blocking(java::detect_java)
+        .await
+        .map_err(|error| format!("Java 扫描没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn prepare_memory() -> Result<memory::MemoryStatus, String> {
-    memory::prepare_memory()
+pub async fn prepare_memory() -> Result<memory::MemoryStatus, String> {
+    tauri::async_runtime::spawn_blocking(memory::prepare_memory)
+        .await
+        .map_err(|error| format!("内存整理没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn scan_instances(root: Option<String>) -> Result<Vec<InstanceSummary>, String> {
-    instance::scan_instances(root.as_deref())
+pub async fn scan_instances(root: Option<String>) -> Result<Vec<InstanceSummary>, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::scan_instances(root.as_deref()))
+        .await
+        .map_err(|error| format!("世界扫描没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn scan_instance_resources(
+pub async fn scan_instance_resources(
     game_dir: String,
     kind: String,
 ) -> Result<Vec<ResourceEntry>, String> {
-    instance::scan_resources(&game_dir, &kind)
+    tauri::async_runtime::spawn_blocking(move || instance::scan_resources(&game_dir, &kind))
+        .await
+        .map_err(|error| format!("资源扫描没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn set_resource_enabled(
+pub async fn set_resource_enabled(
     game_dir: String,
     path: String,
     enabled: bool,
 ) -> Result<ResourceEntry, String> {
-    instance::set_resource_enabled(&game_dir, &path, enabled)
+    tauri::async_runtime::spawn_blocking(move || {
+        instance::set_resource_enabled(&game_dir, &path, enabled)
+    })
+    .await
+    .map_err(|error| format!("文件开关没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn delete_resources(game_dir: String, paths: Vec<String>) -> Result<usize, String> {
-    instance::delete_resources(&game_dir, paths)
+pub async fn delete_resources(game_dir: String, paths: Vec<String>) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::delete_resources(&game_dir, paths))
+        .await
+        .map_err(|error| format!("批量删除没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn delete_instance(game_dir: String, instance_id: String) -> Result<(), String> {
-    instance::delete_instance(&game_dir, &instance_id)
+pub async fn delete_instance(game_dir: String, instance_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || instance::delete_instance(&game_dir, &instance_id))
+        .await
+        .map_err(|error| format!("世界删除没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn analyze_mods(game_dir: String) -> Result<Vec<ModIssue>, String> {
-    instance::analyze_mods(&game_dir)
+pub async fn analyze_mods(game_dir: String) -> Result<Vec<ModIssue>, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::analyze_mods(&game_dir))
+        .await
+        .map_err(|error| format!("Mod 分析没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn export_instance(game_dir: String, instance_id: String) -> Result<ExportResult, String> {
-    instance::export_instance(&game_dir, &instance_id)
+pub async fn export_instance(
+    game_dir: String,
+    instance_id: String,
+) -> Result<ExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::export_instance(&game_dir, &instance_id))
+        .await
+        .map_err(|error| format!("世界打包没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn export_mrpack(game_dir: String, instance_id: String) -> Result<ExportResult, String> {
-    instance::export_mrpack(&game_dir, &instance_id)
+pub async fn export_mrpack(game_dir: String, instance_id: String) -> Result<ExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::export_mrpack(&game_dir, &instance_id))
+        .await
+        .map_err(|error| format!("整合包打包没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn import_modpack(
+pub async fn import_modpack(
     game_dir: String,
     archive_path: String,
     name: Option<String>,
 ) -> Result<ImportResult, String> {
-    instance::import_modpack(&game_dir, &archive_path, name.as_deref())
+    tauri::async_runtime::spawn_blocking(move || {
+        instance::import_modpack(&game_dir, &archive_path, name.as_deref())
+    })
+    .await
+    .map_err(|error| format!("整合包导入没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn install_mod(game_dir: String, source_path: String) -> Result<String, String> {
-    instance::install_mod(&game_dir, &source_path)
+pub async fn install_mod(game_dir: String, source_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || instance::install_mod(&game_dir, &source_path))
+        .await
+        .map_err(|error| format!("Mod 安装没有收好……{error}"))?
 }
 
 #[tauri::command(rename_all = "camelCase")]

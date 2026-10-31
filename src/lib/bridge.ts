@@ -604,6 +604,10 @@ export const bridge = {
     )
   },
 
+  webviewHeartbeat(): Promise<void> {
+    return call('webview_heartbeat', {}, () => undefined)
+  },
+
   cancelLaunch(pid: number): Promise<void> {
     return call('cancel_launch', { pid })
   },

@@ -16,9 +16,41 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::LaunchRegistry::default())
+        .manage(commands::WebviewHealth::default())
         .manage(auth::AuthRegistry::default())
         .manage(download::DownloadRegistry::default())
+        .setup(|app| {
+            use tauri::Manager;
+            let health = app.state::<commands::WebviewHealth>().inner().clone();
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut strikes = 0u8;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    if health.stale_for() < std::time::Duration::from_secs(45) {
+                        strikes = 0;
+                        continue;
+                    }
+                    if let Some(window) = handle.get_webview_window("main") {
+                        if window.is_minimized().unwrap_or(false)
+                            || !window.is_focused().unwrap_or(false)
+                        {
+                            health.touch();
+                            strikes = 0;
+                            continue;
+                        }
+                        strikes = strikes.saturating_add(1);
+                        if strikes >= 2 || window.reload().is_err() {
+                            handle.restart();
+                        }
+                    }
+                    health.touch();
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::webview_heartbeat,
             commands::load_settings,
             commands::save_settings,
             commands::load_instance_settings,
