@@ -20,7 +20,7 @@ const DOWNLOAD_CONCURRENCY: usize = 6;
 #[serde(rename_all = "camelCase")]
 pub struct VersionSummary {
     pub id: String,
-    #[serde(rename = "type")]
+    #[serde(rename(deserialize = "type", serialize = "kind"))]
     pub kind: String,
     pub url: String,
     pub time: String,
@@ -66,7 +66,11 @@ pub struct DownloadRegistry {
 }
 
 impl DownloadRegistry {
-    fn register(&self, task_id: &str, version_id: &str) -> Result<Arc<AtomicBool>, String> {
+    pub(crate) fn register(
+        &self,
+        task_id: &str,
+        version_id: &str,
+    ) -> Result<Arc<AtomicBool>, String> {
         let flag = Arc::new(AtomicBool::new(false));
         let mut tasks = self
             .tasks
@@ -85,7 +89,7 @@ impl DownloadRegistry {
         Ok(flag)
     }
 
-    fn remove(&self, task_id: &str) {
+    pub(crate) fn remove(&self, task_id: &str) {
         if let Ok(mut tasks) = self.tasks.lock() {
             tasks.remove(task_id);
         }

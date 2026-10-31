@@ -131,16 +131,25 @@ function openFeedback(): void {
 <style scoped>
 .more-shell {
   display: flex;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .more-content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 28px 32px 40px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.more-content > * {
+  flex-shrink: 0;
 }
 
 .more-eyebrow {

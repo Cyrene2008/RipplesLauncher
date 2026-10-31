@@ -187,3 +187,29 @@ export interface DownloadError {
   versionId: string
   message: string
 }
+
+export interface ModrinthHit {
+  projectId: string
+  slug: string
+  title: string
+  description: string
+  categories: string[]
+  clientSide: string
+  serverSide: string
+  downloads: number
+  follows: number
+  iconUrl: string
+  dateModified: string
+  latestVersion: string
+  versions: string[]
+  gameVersions: string[]
+  loaders: string[]
+  projectType: string
+}
+
+export interface ModrinthSearch {
+  hits: ModrinthHit[]
+  offset: number
+  limit: number
+  totalHits: number
+}

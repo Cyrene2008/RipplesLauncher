@@ -127,8 +127,7 @@ const statusLabel = computed(() => {
           <FluentIcon :icon="musicPlaying ? 'pause-20-regular' : 'play-20-regular'" :width="14" />
           {{ musicPlaying ? '音乐在流' : '放点音乐' }}
         </button>
-        <span class="statusbar-item muted hotkey-hint">Enter 出发 · Esc 回来 · F5 刷新</span>
-        <span class="statusbar-item muted">RipplesLauncher {{ app.appInfo?.version ?? '26.0.0' }}</span>
+
     </footer>
   </div>
 </template>
@@ -196,7 +195,13 @@ const statusLabel = computed(() => {
 .app-body {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  display: flex;
+  overflow: hidden;
+}
+
+.app-body > * {
+  flex: 1;
+  min-width: 0;
 }
 
 .app-statusbar {

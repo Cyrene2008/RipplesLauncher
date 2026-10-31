@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   FluentButton,
@@ -14,7 +14,7 @@ import { bridge } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useDownloadStore } from '@/stores/download'
 import { useSettingsStore } from '@/stores/settings'
-import type { VersionCatalog, VersionSummary } from '@/types'
+import type { ModrinthHit, VersionCatalog, VersionSummary } from '@/types'
 
 const app = useAppStore()
 const downloads = useDownloadStore()
@@ -33,18 +33,34 @@ const categories = [
 const active = ref('vanilla')
 const search = ref('')
 const gameVersion = ref('')
-const source = ref('all')
+const source = ref('modrinth')
 const type = ref('all')
+const loader = ref('')
 const catalog = ref<VersionCatalog | null>(null)
 const catalogLoading = ref(false)
 const catalogError = ref('')
+const selectedVersion = ref<VersionSummary | null>(null)
+const openGroups = ref<string[]>(['release'])
+const hits = ref<ModrinthHit[]>([])
+const totalHits = ref(0)
+const searching = ref(false)
+const searchError = ref('')
+const hasSearched = ref(false)
+const installingProject = ref('')
 
 const gameDirLabel = computed(() => settings.gameDirectory || '默认的 .minecraft')
 
 const sourceOptions = [
-  { label: '全部来源', value: 'all' },
   { label: 'Modrinth', value: 'modrinth' },
-  { label: 'CurseForge', value: 'curseforge' },
+  { label: 'CurseForge（需要 API Key）', value: 'curseforge' },
+]
+
+const loaderOptions = [
+  { label: '全部加载器', value: '' },
+  { label: 'Fabric', value: 'fabric' },
+  { label: 'Forge', value: 'forge' },
+  { label: 'NeoForge', value: 'neoforge' },
+  { label: 'Quilt', value: 'quilt' },
 ]
 
 const typeOptions = [
@@ -57,6 +73,8 @@ const typeOptions = [
 
 const category = computed(() => categories.find((item) => item.id === active.value) ?? categories[0])
 const isVanilla = computed(() => active.value === 'vanilla')
+const showLoader = computed(() => active.value === 'mod' || active.value === 'modpack')
+const activeInstance = computed(() => app.activeInstance)
 
 const latestRelease = computed<VersionSummary | undefined>(() =>
   catalog.value?.versions.find((version) => version.id === catalog.value?.latestRelease),
@@ -79,15 +97,43 @@ const versionGroups = computed(() => {
   ].filter((group) => group.items.length > 0)
 })
 
-function formatDate(value: string): string {
+function formatDateTime(value: string): string {
   if (!value) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('zh-CN', {
+  return date.toLocaleString('zh-CN', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
   })
+}
+
+function selectVersion(version: VersionSummary): void {
+  selectedVersion.value = version
+}
+
+function versionKindLabel(kind: string): string {
+  if (kind === 'release') return '正式版'
+  if (kind === 'snapshot') return '预览版'
+  if (kind === 'old_beta') return '远古 Beta'
+  if (kind === 'old_alpha') return '远古 Alpha'
+  return kind
+}
+
+function backToVersions(): void {
+  selectedVersion.value = null
+}
+
+function toggleGroup(id: string): void {
+  openGroups.value = openGroups.value.includes(id)
+    ? openGroups.value.filter((value) => value !== id)
+    : [...openGroups.value, id]
+}
+
+function groupOpen(id: string): boolean {
+  return openGroups.value.includes(id)
 }
 
 async function loadCatalog(): Promise<void> {
@@ -133,6 +179,107 @@ async function installVersion(version: VersionSummary | undefined): Promise<void
   }
 }
 
+function formatCount(value: number): string {
+  if (!value) return '0'
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
+  return String(value)
+}
+
+async function runSearch(): Promise<void> {
+  if (isVanilla.value) return
+  if (source.value === 'curseforge') {
+    hasSearched.value = true
+    hits.value = []
+    totalHits.value = 0
+    searchError.value =
+      'CurseForge 的官方接口需要一份属于伙伴的 API Key……人家还没有拿到，所以这条路暂时只通到 Modrinth。'
+    return
+  }
+
+  searching.value = true
+  searchError.value = ''
+  hasSearched.value = true
+  try {
+    const result = await bridge.searchModrinth({
+      projectType: active.value,
+      query: search.value,
+      gameVersion: gameVersion.value,
+      loader: showLoader.value ? loader.value : '',
+      category: active.value === 'mod' && type.value !== 'all' ? type.value : '',
+      limit: 24,
+    })
+    hits.value = result.hits
+    totalHits.value = result.totalHits
+  } catch (error) {
+    searchError.value = error instanceof Error ? error.message : String(error)
+    hits.value = []
+    totalHits.value = 0
+  } finally {
+    searching.value = false
+  }
+}
+
+function resetSearch(): void {
+  search.value = ''
+  gameVersion.value = ''
+  source.value = 'modrinth'
+  type.value = 'all'
+  loader.value = ''
+  void runSearch()
+}
+
+async function installHit(hit: ModrinthHit): Promise<void> {
+  if (installingProject.value) return
+  installingProject.value = hit.projectId
+  try {
+    await downloads.startModrinth({
+      projectId: hit.projectId,
+      gameDir: settings.gameDirectory,
+      kind: active.value,
+      gameVersion: gameVersion.value,
+      loader: showLoader.value ? loader.value : '',
+    })
+    app.setNotice({
+      severity: 'info',
+      title: '人家去把它带回来',
+      message: `${hit.title} 会从 Modrinth 官方源下载到 ${gameDirLabel.value}。`,
+    })
+  } catch (error) {
+    app.setNotice({
+      severity: 'error',
+      title: '这一步没有迈出去',
+      message: error instanceof Error ? error.message : String(error),
+    })
+  } finally {
+    installingProject.value = ''
+  }
+}
+
+watch(active, (value) => {
+  selectedVersion.value = null
+  hits.value = []
+  totalHits.value = 0
+  searchError.value = ''
+  hasSearched.value = false
+  if (value !== 'vanilla') {
+    void runSearch()
+  }
+})
+
+watch(
+  activeInstance,
+  (instance) => {
+    if (!instance) return
+    if (!gameVersion.value) gameVersion.value = instance.version
+    const name = instance.loader.toLowerCase()
+    if (!loader.value && ['fabric', 'forge', 'neoforge', 'quilt'].includes(name)) {
+      loader.value = name
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   void loadCatalog()
   void downloads.initialize()
@@ -145,8 +292,10 @@ const categoryTitle = computed(() => {
 
 const categoryLead = computed(() => {
   if (isVanilla.value) return '从官方版本列表里挑一个世界，人家替你铺好行囊。'
-  if (active.value === 'mod') return '在 Modrinth 和 CurseForge 里一起找，挑一个适合当前世界的版本。'
+  if (active.value === 'mod') return '在 Modrinth 的官方接口里翻找，挑一个适合当前世界的版本。'
   if (active.value === 'modpack') return '把一整套世界收进来，不用自己一件件挑。'
+  if (active.value === 'datapack') return '会放进最近打开过的存档；数据包只留在本地。'
+  if (active.value === 'resourcepack') return '让世界的材质多一点颜色，先看看它和版本合不合拍。'
   if (active.value === 'shader') return '给世界换一层光，先看看它和你的版本合不合拍。'
   return '让世界多一点颜色、声音或规则。'
 })
@@ -184,18 +333,13 @@ const categoryLead = computed(() => {
       </div>
 
       <FluentInfoBar
-        :severity="catalogError ? 'error' : 'info'"
-        :title="catalogError ? '官方列表没有回来' : catalog ? '官方列表已经接上' : '正在读取官方列表'"
-        :message="
-          catalogError
-            ? catalogError
-            : catalog
-              ? '官方版本列表已经接上；下载会从官方源直接开始，校验完再放进世界。'
-              : '正在从 Mojang 官方源读取版本列表……'
-        "
+        v-if="isVanilla && catalogError"
+        severity="error"
+        title="官方列表没有回来"
+        :message="catalogError"
         :closable="false"
       />
-      <div v-if="catalogError" class="catalog-retry">
+      <div v-if="isVanilla && catalogError" class="catalog-retry">
         <FluentButton variant="secondary" size="sm" @click="loadCatalog">
           再试一次
         </FluentButton>
@@ -229,87 +373,144 @@ const categoryLead = computed(() => {
       </FluentCard>
 
       <template v-if="isVanilla">
-        <div v-if="latestRelease || latestSnapshot" class="latest-grid">
-          <FluentCard v-if="latestRelease" class="latest-card release">
-            <div class="latest-top">
-              <span class="latest-label">最新正式版</span>
-              <FluentIcon icon="checkmark-circle-20-regular" :width="17" />
-            </div>
-            <strong>{{ latestRelease.id }}</strong>
-            <span class="latest-date">{{ formatDate(latestRelease.releaseTime) }}</span>
-            <FluentButton variant="primary" size="sm" @click="installVersion(latestRelease)">
-              安装 {{ latestRelease.id }}
+        <FluentCard v-if="selectedVersion" class="download-panel install-panel">
+          <div class="install-head">
+            <FluentButton variant="subtle" size="sm" @click="backToVersions">
+              <FluentIcon icon="arrow-left-20-regular" :width="15" />
+              返回版本列表
             </FluentButton>
-          </FluentCard>
-          <FluentCard v-if="latestSnapshot" class="latest-card snapshot">
-            <div class="latest-top">
-              <span class="latest-label">最新预览版</span>
-              <FluentIcon icon="beaker-20-regular" :width="17" />
+            <div class="install-version-copy">
+              <span class="panel-kicker">准备安装</span>
+              <h2>{{ selectedVersion.id }}</h2>
+              <p>
+                {{ versionKindLabel(selectedVersion.kind) }} ·
+                {{ formatDateTime(selectedVersion.releaseTime) }}
+              </p>
             </div>
-            <strong>{{ latestSnapshot.id }}</strong>
-            <span class="latest-date">{{ formatDate(latestSnapshot.releaseTime) }}</span>
-            <FluentButton variant="secondary" size="sm" @click="installVersion(latestSnapshot)">
-              安装 {{ latestSnapshot.id }}
-            </FluentButton>
-          </FluentCard>
-        </div>
-
-        <FluentCard v-if="catalogLoading && !catalog" class="download-panel latest-panel">
-          <div class="panel-head compact">
-            <div>
-              <div class="panel-kicker">最新版本</div>
-              <h2>正在读官方列表……</h2>
-            </div>
-            <FluentIcon icon="globe-20-regular" :width="20" class="panel-icon" />
           </div>
-          <div class="version-skeleton">
-            <div class="skeleton-row">
-              <span class="skeleton-block" />
-              <div class="skeleton-copy">
-                <span class="skeleton-line wide" />
-                <span class="skeleton-line" />
-              </div>
-              <span class="skeleton-pill" />
-            </div>
-            <div class="skeleton-row">
-              <span class="skeleton-block" />
-              <div class="skeleton-copy">
-                <span class="skeleton-line wide" />
-                <span class="skeleton-line" />
-              </div>
-              <span class="skeleton-pill" />
-            </div>
+
+          <div class="loader-title">选择加载器</div>
+          <div class="loader-grid">
+            <button type="button" class="loader-card selected">
+              <FluentIcon icon="globe-20-regular" :width="20" />
+              <strong>原版</strong>
+              <span>只安装 Mojang 官方文件</span>
+              <FluentIcon icon="checkmark-circle-20-regular" :width="15" class="loader-check" />
+            </button>
+            <button
+              v-for="loader in ['Fabric', 'Forge', 'NeoForge', 'Quilt', 'OptiFine']"
+              :key="loader"
+              type="button"
+              class="loader-card disabled"
+              disabled
+            >
+              <FluentIcon icon="apps-20-regular" :width="20" />
+              <strong>{{ loader }}</strong>
+              <span>加载器安装正在接入</span>
+            </button>
+          </div>
+
+          <div class="install-action-bar">
+            <span>安装到：{{ gameDirLabel }}</span>
+            <FluentButton
+              variant="primary"
+              :disabled="downloads.starting"
+              @click="installVersion(selectedVersion)"
+            >
+              <FluentIcon icon="arrow-download-20-regular" :width="15" />
+              开始下载
+            </FluentButton>
           </div>
         </FluentCard>
 
-        <div v-if="versionGroups.length" class="version-groups">
-          <FluentCard v-for="group in versionGroups" :key="group.id" class="version-group">
-            <div class="version-group-head">
-              <span>{{ group.label }}</span>
-              <span class="version-count">{{ group.items.length }}</span>
+        <template v-else>
+          <FluentCard v-if="latestRelease || latestSnapshot" class="download-panel latest-panel">
+            <div class="panel-head compact">
+              <div>
+                <div class="panel-kicker">最新版本</div>
+                <h2>从官方列表里挑一个</h2>
+              </div>
+              <FluentIcon icon="globe-20-regular" :width="20" class="panel-icon" />
             </div>
-            <div class="version-list">
-              <div v-for="version in group.items.slice(0, 8)" :key="version.id" class="version-row">
-                <span class="version-id">{{ version.id }}</span>
-                <span class="version-date">{{ formatDate(version.releaseTime) }}</span>
-                <button type="button" class="version-install" @click="installVersion(version)">
-                  安装
+
+            <button
+              v-if="latestRelease"
+              type="button"
+              class="latest-row"
+              @click="selectVersion(latestRelease)"
+            >
+              <span class="latest-icon"><FluentIcon icon="globe-20-regular" :width="21" /></span>
+              <span class="latest-copy">
+                <strong>{{ latestRelease.id }}</strong>
+                <span>最新正式版 · {{ formatDateTime(latestRelease.releaseTime) }}</span>
+              </span>
+              <FluentIcon icon="chevron-right-20-regular" :width="16" />
+            </button>
+            <button
+              v-if="latestSnapshot"
+              type="button"
+              class="latest-row"
+              @click="selectVersion(latestSnapshot)"
+            >
+              <span class="latest-icon snapshot"><FluentIcon icon="beaker-20-regular" :width="21" /></span>
+              <span class="latest-copy">
+                <strong>{{ latestSnapshot.id }}</strong>
+                <span>最新预览版 · {{ formatDateTime(latestSnapshot.releaseTime) }}</span>
+              </span>
+              <FluentIcon icon="chevron-right-20-regular" :width="16" />
+            </button>
+          </FluentCard>
+
+          <FluentCard v-if="catalogLoading && !catalog" class="download-panel latest-panel">
+            <div class="version-skeleton">
+              <div class="skeleton-row">
+                <span class="skeleton-block" />
+                <div class="skeleton-copy">
+                  <span class="skeleton-line wide" />
+                  <span class="skeleton-line" />
+                </div>
+                <span class="skeleton-pill" />
+              </div>
+            </div>
+          </FluentCard>
+
+          <div v-if="versionGroups.length" class="version-groups">
+            <FluentCard v-for="group in versionGroups" :key="group.id" class="version-group">
+              <button type="button" class="version-group-head" @click="toggleGroup(group.id)">
+                <span>{{ group.label }}</span>
+                <span class="version-count">{{ group.items.length }}</span>
+                <FluentIcon
+                  :icon="groupOpen(group.id) ? 'chevron-up-20-regular' : 'chevron-down-20-regular'"
+                  :width="16"
+                />
+              </button>
+              <div v-if="groupOpen(group.id)" class="version-list">
+                <button
+                  v-for="version in group.items"
+                  :key="version.id"
+                  type="button"
+                  class="version-row"
+                  @click="selectVersion(version)"
+                >
+                  <span class="version-id">{{ version.id }}</span>
+                  <span class="version-date">{{ formatDateTime(version.releaseTime) }}</span>
+                  <FluentIcon icon="chevron-right-20-regular" :width="14" />
                 </button>
               </div>
-            </div>
-            <p v-if="group.items.length > 8" class="version-more">
-              还有 {{ group.items.length - 8 }} 个版本，先把常用的放在前面。
-            </p>
-          </FluentCard>
-        </div>
-
-        <FluentCard v-if="!catalogLoading && !catalogError && !versionGroups.length" class="download-panel empty-panel">
-          <div class="empty-art">
-            <FluentIcon icon="globe-20-regular" :width="28" />
+            </FluentCard>
           </div>
-          <h2>官方列表暂时是空的</h2>
-          <p>等一会儿再试一次，或者去「更多」看看别的东西。</p>
-        </FluentCard>
+
+          <FluentCard
+            v-if="!catalogLoading && !catalogError && !versionGroups.length"
+            class="download-panel empty-panel"
+          >
+            <div class="empty-art">
+              <FluentIcon icon="globe-20-regular" :width="28" />
+            </div>
+            <h2>官方列表暂时是空的</h2>
+            <p>等一会儿再试一次，或者去「更多」看看别的东西。</p>
+          </FluentCard>
+        </template>
       </template>
 
       <template v-else>
@@ -317,15 +518,19 @@ const categoryLead = computed(() => {
           <div class="search-grid">
             <label class="search-field">
               <span>名称</span>
-              <FluentTextBox v-model="search" placeholder="想找什么？" clearable />
+              <FluentTextBox v-model="search" placeholder="想找什么？" clearable @keyup.enter="runSearch" />
+            </label>
+            <label class="search-field">
+              <span>来源</span>
+              <FluentSelect v-model="source" :options="sourceOptions" />
             </label>
             <label class="search-field">
               <span>版本</span>
               <FluentTextBox v-model="gameVersion" placeholder="全部（也可以自己填）" clearable />
             </label>
-            <label class="search-field">
-              <span>来源</span>
-              <FluentSelect v-model="source" :options="sourceOptions" />
+            <label v-if="showLoader" class="search-field">
+              <span>加载器</span>
+              <FluentSelect v-model="loader" :options="loaderOptions" />
             </label>
             <label v-if="active === 'mod'" class="search-field">
               <span>类型</span>
@@ -333,27 +538,97 @@ const categoryLead = computed(() => {
             </label>
           </div>
           <div class="search-actions">
-            <FluentButton variant="primary">
+            <FluentButton
+              variant="secondary"
+              class="search-submit"
+              :disabled="searching"
+              @click="runSearch"
+            >
               <FluentIcon icon="search-20-regular" :width="15" />
-              搜索
+              {{ searching ? '正在找……' : '搜索' }}
             </FluentButton>
-            <FluentButton variant="subtle" @click="search = ''; gameVersion = ''; source = 'all'; type = 'all'">
-              重置条件
-            </FluentButton>
+            <FluentButton variant="secondary" @click="resetSearch">重置条件</FluentButton>
+            <span class="search-source">结果来自 Modrinth 官方接口</span>
           </div>
         </FluentCard>
 
-        <FluentCard class="download-panel empty-panel">
+        <FluentInfoBar
+          v-if="searchError"
+          severity="warning"
+          title="这条路暂时有点雾"
+          :message="searchError"
+          :closable="false"
+        />
+
+        <div v-if="searching" class="result-skeleton">
+          <FluentCard v-for="index in 3" :key="index" class="download-panel">
+            <div class="skeleton-row">
+              <span class="skeleton-block" />
+              <div class="skeleton-copy">
+                <span class="skeleton-line wide" />
+                <span class="skeleton-line" />
+              </div>
+              <span class="skeleton-pill" />
+            </div>
+          </FluentCard>
+        </div>
+
+        <div v-else-if="hits.length" class="hit-results">
+          <div class="results-head">
+            <span>找到 {{ totalHits }} 个结果</span>
+            <span class="results-source">{{ category.label }} · Modrinth</span>
+          </div>
+          <FluentCard v-for="hit in hits" :key="hit.projectId" class="download-panel hit-card">
+            <div class="hit-row">
+              <span class="hit-icon">
+                <img v-if="hit.iconUrl" :src="hit.iconUrl" alt="" loading="lazy" />
+                <FluentIcon v-else :icon="category.icon" :width="22" />
+              </span>
+              <div class="hit-copy">
+                <div class="hit-title">
+                  <strong>{{ hit.title }}</strong>
+                  <span v-if="hit.latestVersion" class="hit-version">{{ hit.latestVersion }}</span>
+                </div>
+                <p>{{ hit.description }}</p>
+                <div class="hit-meta">
+                  <span>{{ formatCount(hit.downloads) }} 次下载</span>
+                  <span v-if="hit.gameVersions.length">
+                    {{ hit.gameVersions.slice(0, 3).join(' · ') }}
+                  </span>
+                  <span v-if="hit.loaders.length">{{ hit.loaders.slice(0, 3).join(' / ') }}</span>
+                </div>
+              </div>
+              <FluentButton
+                variant="primary"
+                size="sm"
+                :disabled="Boolean(installingProject) || downloads.starting"
+                @click="installHit(hit)"
+              >
+                <FluentIcon icon="arrow-download-20-regular" :width="15" />
+                {{ installingProject === hit.projectId ? '准备中' : '安装' }}
+              </FluentButton>
+            </div>
+          </FluentCard>
+        </div>
+
+        <FluentCard v-else-if="hasSearched && !searchError" class="download-panel empty-panel">
+          <div class="empty-art">
+            <FluentIcon icon="search-20-regular" :width="28" />
+          </div>
+          <h2>这一圈没有捞到东西</h2>
+          <p>换一个名字、版本或加载器再找找看？也许它藏在更深的水里。</p>
+        </FluentCard>
+
+        <FluentCard v-else class="download-panel empty-panel">
           <div class="empty-art">
             <FluentIcon :icon="category.icon" :width="28" />
           </div>
-          <h2>列表还没有接上</h2>
+          <h2>想找点什么？</h2>
           <p>
-            Modrinth 和 CurseForge 的结果会一起出现在这里；搜索、版本筛选和安装按钮都会跟着回来。
+            输入名字，或者直接空着条件按「搜索」，人家会把 {{ category.label }} 里最靠前的几页带回来。
           </p>
           <div class="empty-chips">
             <span class="rl-chip">Modrinth</span>
-            <span class="rl-chip">CurseForge</span>
             <span class="rl-chip accent">官方源</span>
           </div>
         </FluentCard>
@@ -365,16 +640,25 @@ const categoryLead = computed(() => {
 <style scoped>
 .download-shell {
   display: flex;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .download-content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 26px 30px 38px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.download-content > * {
+  flex-shrink: 0;
 }
 
 .download-head {
@@ -498,55 +782,163 @@ const categoryLead = computed(() => {
   margin-top: -8px;
 }
 
-.latest-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.latest-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.latest-row:hover {
+  background: var(--bg-hover);
+}
+
+.latest-icon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+}
+
+.latest-icon.snapshot {
+  background: color-mix(in srgb, var(--accent) 7%, #f1e9ff);
+  color: color-mix(in srgb, var(--accent) 60%, #7c5bd6);
+}
+
+.latest-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.latest-copy strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.latest-copy span {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.install-head {
+  display: flex;
+  align-items: flex-start;
   gap: 14px;
 }
 
-.latest-card {
+.install-version-copy {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 20px;
-  border-top: 3px solid transparent;
+  gap: 3px;
 }
 
-.latest-card.release {
-  border-top-color: var(--accent);
+.install-version-copy h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 24px;
 }
 
-.latest-card.snapshot {
-  border-top-color: color-mix(in srgb, var(--accent) 34%, #c9a7ff);
+.install-version-copy p {
+  color: var(--text-muted);
+  font-size: 10.5px;
 }
 
-.latest-top {
+.loader-title {
+  margin-top: 20px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.loader-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.loader-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card-solid) 52%, transparent);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.loader-card strong {
+  margin-top: 3px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.loader-card span {
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.loader-card.selected {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+}
+
+.loader-check {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  color: var(--accent);
+}
+
+.loader-card.disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.install-action-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
+  gap: 14px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.latest-card strong {
-  color: var(--text-primary);
-  font-size: 27px;
-  line-height: 1.1;
-}
-
-.latest-date {
+.install-action-bar > span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.latest-state {
-  margin-top: 8px;
-  color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 600;
+.install-action-bar .fluent-button {
+  flex-shrink: 0;
 }
 
 .version-count {
@@ -571,14 +963,23 @@ const categoryLead = computed(() => {
 }
 
 .version-row {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 8px;
+  padding: 7px 8px;
+  border: 0;
   border-radius: 7px;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.version-row:hover {
+  background: var(--bg-hover);
 }
 
 .version-row:nth-child(odd) {
@@ -586,12 +987,18 @@ const categoryLead = computed(() => {
 }
 
 .version-id {
+  flex: 1;
+  min-width: 0;
   font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .version-date {
   color: var(--text-muted);
   font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .version-more {
@@ -685,13 +1092,19 @@ const categoryLead = computed(() => {
 }
 
 .version-group-head {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }
 
 .version-group p {
@@ -708,15 +1121,28 @@ const categoryLead = computed(() => {
 
 .search-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr);
-  gap: 14px;
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+  align-items: center;
 }
 
 .search-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.search-field :deep(.fluent-text-box),
+.search-field :deep(.fluent-select-wrapper),
+.search-field :deep(.fluent-select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.search-field :deep(.text-box-input) {
+  width: 100%;
   min-width: 0;
 }
 
@@ -724,6 +1150,12 @@ const categoryLead = computed(() => {
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.search-submit {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
 }
 
 .search-actions {
@@ -731,6 +1163,134 @@ const categoryLead = computed(() => {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.search-source {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.result-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hit-results {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.results-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.results-source {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.hit-card {
+  padding: 14px 16px;
+}
+
+.hit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  min-width: 0;
+}
+
+.hit-icon {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 11px;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+}
+
+.hit-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hit-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hit-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hit-title strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hit-version {
+  color: var(--accent);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.hit-copy p {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.hit-row > .fluent-button {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+@media (max-width: 780px) {
+  .hit-row {
+    flex-wrap: wrap;
+  }
+
+  .hit-row > .fluent-button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 .empty-panel {

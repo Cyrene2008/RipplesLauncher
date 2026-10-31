@@ -83,7 +83,11 @@ pre,
 }
 
 .page {
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 28px 34px 38px;
   animation: page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }

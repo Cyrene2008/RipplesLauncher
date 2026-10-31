@@ -6,6 +6,7 @@ mod instance;
 mod java;
 mod launch;
 mod model;
+mod modrinth;
 
 pub fn run() {
     tauri::Builder::default()
@@ -41,6 +42,8 @@ pub fn run() {
             commands::restore_microsoft_login,
             commands::fetch_vanilla_catalog,
             commands::start_vanilla_install,
+            commands::search_modrinth,
+            commands::start_modrinth_install,
             commands::cancel_download,
             commands::account_state,
             commands::logout_account,

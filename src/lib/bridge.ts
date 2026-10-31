@@ -14,6 +14,7 @@ import type {
   LaunchResult,
   LoginPoll,
   ModIssue,
+  ModrinthSearch,
   ResourceEntry,
   VersionCatalog,
 } from '@/types'
@@ -138,6 +139,80 @@ export const bridge = {
 
   cancelDownload(taskId: string): Promise<void> {
     return call('cancel_download', { taskId }, () => undefined)
+  },
+
+  searchModrinth(params: {
+    projectType: string
+    query: string
+    gameVersion: string
+    loader: string
+    category: string
+    offset?: number
+    limit?: number
+  }): Promise<ModrinthSearch> {
+    return call(
+      'search_modrinth',
+      {
+        projectType: params.projectType,
+        query: params.query,
+        gameVersion: params.gameVersion,
+        loader: params.loader,
+        category: params.category,
+        offset: params.offset ?? 0,
+        limit: params.limit ?? 20,
+      },
+      async () => {
+        await wait(260)
+        return {
+          hits: [
+            {
+              projectId: 'preview-sodium',
+              slug: 'sodium',
+              title: 'Sodium（浏览器预览）',
+              description: '这是浏览器里的示例卡片，桌面版会从 Modrinth 取真实结果。',
+              categories: ['optimization'],
+              clientSide: 'required',
+              serverSide: 'unsupported',
+              downloads: 0,
+              follows: 0,
+              iconUrl: '',
+              dateModified: '',
+              latestVersion: '',
+              versions: [],
+              gameVersions: [],
+              loaders: ['fabric'],
+              projectType: params.projectType,
+            },
+          ],
+          offset: 0,
+          limit: params.limit ?? 20,
+          totalHits: 1,
+        }
+      },
+    )
+  },
+
+  startModrinthInstall(params: {
+    projectId: string
+    gameDir: string
+    kind: string
+    gameVersion: string
+    loader: string
+  }): Promise<DownloadTaskInfo> {
+    return call(
+      'start_modrinth_install',
+      {
+        projectId: params.projectId,
+        gameDir: params.gameDir,
+        kind: params.kind,
+        gameVersion: params.gameVersion,
+        loader: params.loader,
+      },
+      async () => {
+        await wait(240)
+        return { taskId: `preview-modrinth-${params.projectId}`, versionId: params.projectId }
+      },
+    )
   },
 
   beginMicrosoftLogin(): Promise<DeviceCode> {

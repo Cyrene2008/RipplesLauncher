@@ -8,6 +8,7 @@ use crate::model::{
     AppInfo, CrashReport, ExportResult, ImportResult, InstanceSummary, JavaInfo, LaunchExit,
     LaunchOptions, LaunchResult, LaunchStage, LogTail, ModIssue, ResourceEntry,
 };
+use crate::modrinth;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -400,6 +401,51 @@ pub fn start_vanilla_install(
         }
     });
     Ok(info)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_modrinth(
+    project_type: String,
+    query: String,
+    game_version: String,
+    loader: String,
+    category: String,
+    offset: Option<u64>,
+    limit: Option<u64>,
+) -> Result<modrinth::ModrinthSearch, String> {
+    modrinth::search(
+        &project_type,
+        &query,
+        &game_version,
+        &loader,
+        &category,
+        offset.unwrap_or(0),
+        limit.unwrap_or(20),
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn start_modrinth_install(
+    app: AppHandle,
+    registry: State<'_, download::DownloadRegistry>,
+    project_id: String,
+    game_dir: String,
+    kind: String,
+    game_version: String,
+    loader: String,
+) -> Result<download::DownloadTaskInfo, String> {
+    let registry = registry.inner().clone();
+    modrinth::start_install(
+        app,
+        registry,
+        project_id,
+        game_dir,
+        kind,
+        game_version,
+        loader,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]

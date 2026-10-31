@@ -6,14 +6,13 @@ import {
   FluentComboBox,
   FluentIcon,
   FluentInfoBar,
-  FluentSegmented,
   FluentSelect,
   FluentSettingsCard,
   FluentSlider,
   FluentTextBox,
   FluentToggleSwitch,
 } from 'vue-fluent-widgets'
-import SideDock from '@/components/SideDock.vue'
+import SegmentedControl from '@/components/SegmentedControl.vue'
 import { isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
@@ -22,23 +21,25 @@ import type { MaterialMode, ThemeMode, UpdateChannel } from '@/stores/settings'
 const app = useAppStore()
 const settings = useSettingsStore()
 
+const props = defineProps<{
+  section: 'launch' | 'personalize' | 'others'
+}>()
+
 const resetDone = ref(false)
 const newFolder = ref('')
 const mediaNotice = ref('')
-const settingsSection = ref('appearance')
 
-const settingsSections = [
-  { id: 'appearance', label: '外观', icon: 'color-20-regular' },
-  { id: 'media', label: '世界与声音', icon: 'image-20-regular' },
-  { id: 'keys', label: '账号与钥匙', icon: 'key-20-regular' },
-  { id: 'name', label: '你的名字', icon: 'person-20-regular' },
-  { id: 'other', label: '其他', icon: 'settings-20-regular' },
-]
+const sectionTitle = computed(() => {
+  if (props.section === 'personalize') return '个性化'
+  if (props.section === 'others') return '其他'
+  return '启动'
+})
 
-function scrollToSection(id: string): void {
-  const target = document.getElementById(`settings-${id}`)
-  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
+const sectionLead = computed(() => {
+  if (props.section === 'personalize') return '让涟漪的颜色、背景和声音更像你。'
+  if (props.section === 'others') return '更新、目录、托盘和一些安静的小开关。'
+  return 'Java、内存和出发前的准备。'
+})
 
 const theme = computed({
   get: () => settings.theme,
@@ -62,7 +63,7 @@ const updateChannel = computed({
 })
 
 const themeOptions = [
-  { label: '跟着系统走', value: 'system' },
+  { label: '跟随系统', value: 'system' },
   { label: '浅色', value: 'light' },
   { label: '深色', value: 'dark' },
 ]
@@ -169,20 +170,13 @@ function findJava(): void {
 </script>
 
 <template>
-  <div class="settings-shell">
-    <SideDock
-      v-model="settingsSection"
-      title="设置"
-      :items="settingsSections"
-      @update:modelValue="scrollToSection"
-    />
-    <div class="settings-content page page-narrow">
+  <div class="settings-content page page-narrow">
     <div class="page-heading">
       <div>
-        <h1>习惯</h1>
-        <p>把这里调成你喜欢的样子。人家会悄悄记住每一个选择，不用再按保存啦。</p>
+        <h1>{{ sectionTitle }}</h1>
+        <p>{{ sectionLead }}</p>
       </div>
-      <div class="page-heading-actions">
+      <div v-if="section === 'others'" class="page-heading-actions">
         <FluentButton variant="secondary" @click="resetAll">
           <FluentIcon icon="arrow-counterclockwise-20-regular" :width="16" />
           把一切恢复原样
@@ -209,6 +203,7 @@ function findJava(): void {
       @close="mediaNotice = ''"
     />
 
+    <template v-if="section === 'personalize'">
     <div id="settings-appearance" class="section-title">光的形状</div>
 
     <div class="settings-grid">
@@ -217,7 +212,7 @@ function findJava(): void {
         description="人家会跟着你的选择，换一身合适的颜色。"
         icon="weather-sunny-20-regular"
       >
-        <FluentSegmented v-model="theme" :items="themeOptions" />
+        <SegmentedControl v-model="theme" :items="themeOptions" aria-label="主题" />
       </FluentSettingsCard>
 
       <FluentSettingsCard
@@ -342,6 +337,9 @@ function findJava(): void {
       </div>
     </FluentSettingsCard>
 
+    </template>
+
+    <template v-if="section === 'launch'">
     <div id="settings-keys" class="section-title">门的钥匙</div>
 
     <div class="settings-grid">
@@ -434,6 +432,9 @@ function findJava(): void {
       />
     </FluentSettingsCard>
 
+    </template>
+
+    <template v-if="section === 'others'">
     <div id="settings-other" class="section-title">涟漪自己的小习惯</div>
 
     <div class="settings-grid">
@@ -485,19 +486,17 @@ function findJava(): void {
       <FluentIcon icon="info-20-regular" :width="15" />
       伙伴做的每个选择都会被记在这台电脑上；人家不会把它们带走，也不会拿它们去换别的东西。
     </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.settings-shell {
-  display: flex;
-  min-height: 100%;
-}
-
 .settings-content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .settings-alert {

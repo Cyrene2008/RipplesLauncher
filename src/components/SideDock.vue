@@ -47,8 +47,10 @@ function select(id: string): void {
 
 <style scoped>
 .side-dock {
-  width: 214px;
-  flex: 0 0 214px;
+  width: 190px;
+  flex: 0 0 190px;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -56,6 +58,7 @@ function select(id: string): void {
   border-right: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--bg-card-solid) 45%, transparent);
   backdrop-filter: blur(18px);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -134,7 +137,7 @@ function select(id: string): void {
   padding: 12px 8px 2px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 780px) {
   .side-dock {
     width: 64px;
     flex-basis: 64px;

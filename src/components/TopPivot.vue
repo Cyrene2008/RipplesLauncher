@@ -34,6 +34,11 @@ const accountInitial = computed(() =>
   (profile.value?.name || 'R').slice(0, 1).toUpperCase(),
 )
 const skinUrl = computed(() => profile.value?.skinUrl || '')
+const worldActive = computed(() => route.path.startsWith('/instances'))
+const tasksActive = computed(
+  () => route.path.startsWith('/tasks') || route.path.startsWith('/logs'),
+)
+const accountActive = computed(() => route.path.startsWith('/account'))
 
 function go(path: string): void {
   if (route.path !== path) void router.push(path)
@@ -64,11 +69,25 @@ function go(path: string): void {
     </div>
 
     <div class="pivot-actions">
-      <button type="button" class="pivot-action" title="世界" @click="go('/instances')">
+      <button
+        type="button"
+        class="pivot-action"
+        :class="{ active: worldActive }"
+        :aria-current="worldActive ? 'page' : undefined"
+        title="世界"
+        @click="go('/instances')"
+      >
         <FluentIcon icon="apps-list-20-regular" :width="15" />
         <span class="action-label">世界</span>
       </button>
-      <button type="button" class="pivot-action" title="任务" @click="go('/tasks')">
+      <button
+        type="button"
+        class="pivot-action"
+        :class="{ active: tasksActive }"
+        :aria-current="tasksActive ? 'page' : undefined"
+        title="任务"
+        @click="go('/tasks')"
+      >
         <FluentIcon icon="task-list-20-regular" :width="15" />
         <span class="action-label">任务</span>
         <span v-if="tasks.activeCount" class="action-badge">{{ tasks.activeCount }}</span>
@@ -76,7 +95,8 @@ function go(path: string): void {
       <button
         type="button"
         class="pivot-action account"
-        :class="{ connected: account.state.connected }"
+        :class="{ connected: account.state.connected, active: accountActive }"
+        :aria-current="accountActive ? 'page' : undefined"
         title="账号"
         @click="go('/account')"
       >
@@ -121,22 +141,28 @@ function go(path: string): void {
   padding: 0 13px;
   border: 0;
   border-radius: 8px;
-  background: transparent;
+  background: transparent !important;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: color 0.16s ease;
 }
 
-.pivot-link:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
+.pivot-link:hover,
+.pivot-link:focus,
+.pivot-link:active,
 .pivot-link.active {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: transparent !important;
+  box-shadow: none;
+}
+
+.pivot-link:not(.active):hover {
+  color: var(--text-primary);
 }
 
 .pivot-badge {
@@ -191,6 +217,16 @@ function go(path: string): void {
   color: var(--text-primary);
 }
 
+.pivot-action.active {
+  color: var(--accent);
+  background: transparent;
+}
+
+.pivot-action.account.active {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
+  background: transparent;
+}
+
 .pivot-action.account {
   margin-left: 2px;
   padding: 0 8px 0 4px;
@@ -239,7 +275,7 @@ function go(path: string): void {
   font-weight: 700;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 720px) {
   .action-label {
     display: none;
   }

@@ -67,8 +67,8 @@ export const useDownloadStore = defineStore('download', () => {
       if (payload.status === 'done') {
         app.setNotice({
           severity: 'success',
-          title: '世界已经铺好了',
-          message: `${payload.versionId} 已经放进世界列表，可以去「启动」看看。`,
+          title: '已经准备好了',
+          message: `${payload.versionId} 已经从官方源安全地放好，可以去对应的页面看看。`,
         })
         void app.refreshInstances()
       }
@@ -97,6 +97,23 @@ export const useDownloadStore = defineStore('download', () => {
     }
   }
 
+  async function startModrinth(params: {
+    projectId: string
+    gameDir: string
+    kind: string
+    gameVersion: string
+    loader: string
+  }): Promise<string> {
+    starting.value = true
+    try {
+      const result = await bridge.startModrinthInstall(params)
+      ensureTask(result.taskId, result.versionId)
+      return result.taskId
+    } finally {
+      starting.value = false
+    }
+  }
+
   async function cancel(taskId: string): Promise<void> {
     await bridge.cancelDownload(taskId)
     const task = tasks.value[taskId]
@@ -118,6 +135,7 @@ export const useDownloadStore = defineStore('download', () => {
     starting,
     initialize,
     start,
+    startModrinth,
     cancel,
     clearFinished,
   }

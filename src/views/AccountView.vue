@@ -6,9 +6,9 @@ import {
   FluentCard,
   FluentIcon,
   FluentInfoBar,
-  FluentSegmented,
   FluentTextBox,
 } from 'vue-fluent-widgets'
+import SegmentedControl from '@/components/SegmentedControl.vue'
 import { bridge, isTauri } from '@/lib/bridge'
 import { useAccountStore } from '@/stores/account'
 import { useSettingsStore } from '@/stores/settings'
@@ -161,7 +161,7 @@ watch(mode, (value) => {
         <div class="account-kicker">这次想走哪条路？</div>
         <p>选中的路会决定用哪个名字出发，不会替你把世界搬走。</p>
       </div>
-      <FluentSegmented v-model="mode" :items="modeOptions" />
+      <SegmentedControl v-model="mode" :items="modeOptions" aria-label="账号模式" />
     </FluentCard>
 
     <div v-if="mode === 'offline'" class="account-grid">
@@ -325,6 +325,10 @@ watch(mode, (value) => {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.account-page > * {
+  flex-shrink: 0;
 }
 
 .account-header {

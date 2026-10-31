@@ -41,10 +41,6 @@ function close() {
     <div class="titlebar-drag" data-tauri-drag-region />
 
     <div class="titlebar-actions" @dblclick.stop>
-      <span class="titlebar-hint">
-        <FluentIcon icon="shield-checkmark-16-regular" :width="13" />
-        本地优先
-      </span>
       <template v-if="isDesktop">
         <button class="window-button" type="button" aria-label="最小化" @click.stop="minimize">
           <FluentIcon icon="subtract-16-regular" :width="15" />
