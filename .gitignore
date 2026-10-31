@@ -1,0 +1,35 @@
+# Local research artifacts and third-party snapshots must never be published.
+/.plan/
+/plan/
+
+# JavaScript / frontend build outputs.
+node_modules/
+dist/
+dist-ssr/
+.pnpm-store/
+coverage/
+*.tsbuildinfo
+
+# Rust / desktop build outputs.
+target/
+src-tauri/gen/
+
+# Local configuration, credentials, logs, and editor state.
+.env
+.env.*
+!.env.example
+*.log
+*.local
+.DS_Store
+Thumbs.db
+/.idea/
+/.vscode/
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local game content is not distributed with RipplesLauncher.
+/.minecraft/
+/instances/
+/game-data/

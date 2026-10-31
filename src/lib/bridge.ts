@@ -1,0 +1,119 @@
+import { invoke } from '@tauri-apps/api/core'
+import type {
+  AppInfo,
+  InstanceSummary,
+  JavaInfo,
+  LogTail,
+  LaunchResult,
+  ResourceEntry,
+} from '@/types'
+import { mockAppInfo, mockInstances, mockJavaList, mockResources } from './mock'
+
+export const isTauri = (): boolean =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+export async function call<T>(
+  command: string,
+  args?: Record<string, unknown>,
+  fallback?: () => T | Promise<T>,
+): Promise<T> {
+  if (isTauri()) {
+    return invoke<T>(command, args)
+  }
+  if (fallback) {
+    return fallback()
+  }
+  throw new Error(`这条小路只在桌面端通着呢……伙伴先去桌面版试试，好吗？`)
+}
+
+const wait = (ms = 180) => new Promise((resolve) => window.setTimeout(resolve, ms))
+
+export const bridge = {
+  getAppInfo(): Promise<AppInfo> {
+    return call('get_app_info', undefined, () => mockAppInfo)
+  },
+
+  detectJava(): Promise<JavaInfo[]> {
+    return call('detect_java', undefined, async () => {
+      await wait()
+      return mockJavaList
+    })
+  },
+
+  scanInstances(root?: string): Promise<InstanceSummary[]> {
+    return call('scan_instances', { root: root || null }, async () => {
+      await wait(240)
+      return mockInstances
+    })
+  },
+
+  scanInstanceResources(
+    gameDir: string,
+    kind: ResourceEntry['kind'],
+  ): Promise<ResourceEntry[]> {
+    return call(
+      'scan_instance_resources',
+      { gameDir, kind },
+      async () => {
+        await wait(160)
+        return mockResources.filter((item) => item.kind === kind)
+      },
+    )
+  },
+
+  setResourceEnabled(path: string, enabled: boolean): Promise<ResourceEntry> {
+    return call('set_resource_enabled', { path, enabled })
+  },
+
+  readLogTail(gameDir: string, maxLines = 240): Promise<LogTail> {
+    return call(
+      'read_log_tail',
+      { gameDir, maxLines },
+      async () => {
+        await wait(120)
+        return {
+          path: `${gameDir}/logs/latest.log`,
+          lines: [
+            '[涟漪] 现在只是浏览器里的预览，人家还没有真正推开那扇门……',
+            '[涟漪] 用桌面版启动一次游戏，这一页就会留下世界的心跳啦。',
+          ],
+          truncated: false,
+        }
+      },
+    )
+  },
+
+  revealPath(path: string): Promise<void> {    return call('reveal_path', { path }, () => undefined)
+  },
+
+  openUrl(url: string): Promise<void> {
+    return call('open_url', { url }, () => {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    })
+  },
+
+  launchInstance(
+    gameDir: string,
+    instanceId: string,
+    options: {
+      javaPath: string
+      memoryMb: number
+      username: string
+      width: number
+      height: number
+      extraJvmArgs: string
+    },
+  ): Promise<LaunchResult> {
+    return call(
+      'launch_instance',
+      {
+        gameDir,
+        instanceId,
+        options,
+      },
+      () => {
+        throw new Error('现在只是浏览器里的预览，门还推不开呢……伙伴用桌面版试试，好吗？')
+      },
+    )
+  },
+}

@@ -1,0 +1,340 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  FluentButton,
+  FluentCard,
+  FluentComboBox,
+  FluentEmptyState,
+  FluentIcon,
+  FluentInfoBar,
+  FluentToggleSwitch,
+} from 'vue-fluent-widgets'
+import { bridge } from '@/lib/bridge'
+import { useAppStore } from '@/stores/app'
+import type { LogTail } from '@/types'
+
+const app = useAppStore()
+
+const selectedId = ref('')
+const log = ref<LogTail | null>(null)
+const loading = ref(false)
+const error = ref('')
+const autoRefresh = ref(true)
+const copied = ref(false)
+let timer: number | undefined
+
+const instanceItems = computed(() =>
+  app.instances.map((item) => ({
+    label: `${item.name}  ·  ${item.loader}`,
+    value: item.id,
+  })),
+)
+
+const selectedInstance = computed(
+  () => app.instances.find((item) => item.id === selectedId.value) ?? null,
+)
+
+const logLineCount = computed(() => log.value?.lines.length ?? 0)
+
+async function load(): Promise<void> {
+  if (!selectedInstance.value) {
+    log.value = null
+    return
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    log.value = await bridge.readLogTail(selectedInstance.value.gameDir)
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    loading.value = false
+  }
+}
+
+function stopTimer(): void {
+  if (timer) {
+    window.clearInterval(timer)
+    timer = undefined
+  }
+}
+
+function syncTimer(): void {
+  stopTimer()
+  if (autoRefresh.value && selectedInstance.value) {
+    timer = window.setInterval(() => {
+      if (!loading.value) void load()
+    }, 4000)
+  }
+}
+
+watch([selectedId, autoRefresh], () => {
+  void load()
+  syncTimer()
+})
+
+watch(
+  () => app.activeInstanceId,
+  (id) => {
+    if (!selectedId.value && id) selectedId.value = id
+  },
+  { immediate: true },
+)
+
+watch(
+  () => app.instances,
+  (items) => {
+    if (!selectedId.value && items.length) selectedId.value = items[0].id
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  selectedId.value = app.activeInstanceId || app.instances[0]?.id || ''
+  void load()
+  syncTimer()
+})
+
+onUnmounted(stopTimer)
+
+function reveal(): void {
+  if (!selectedInstance.value) return
+  void bridge.revealPath(`${selectedInstance.value.gameDir}\\logs`)
+}
+
+async function copyLog(): Promise<void> {
+  if (!log.value) return
+  try {
+    await navigator.clipboard.writeText(log.value.lines.join('\n'))
+    copied.value = true
+    window.setTimeout(() => {
+      copied.value = false
+    }, 1600)
+  } catch {
+    error.value = '人家想把这页抄下来，可是剪贴板没有接住……'
+  }
+}
+</script>
+
+<template>
+  <div class="page page-narrow">
+    <div class="page-heading">
+      <div>
+        <h1>心跳</h1>
+        <p>世界会把自己的心跳写在这里。人家陪你一起听。</p>
+      </div>
+      <div class="page-heading-actions">
+        <FluentButton variant="secondary" @click="reveal">
+          <FluentIcon icon="folder-20-regular" :width="16" />
+          去看看
+        </FluentButton>
+        <FluentButton variant="primary" @click="load">
+          <FluentIcon icon="arrow-clockwise-20-regular" :width="16" />
+          再听一遍
+        </FluentButton>
+      </div>
+    </div>
+
+    <FluentInfoBar
+      v-if="error"
+      severity="error"
+      title="这一页没有读出来……"
+      :message="error"
+      :closable="false"
+      class="log-alert"
+    />
+
+    <FluentCard class="log-controls">
+      <div class="control-main">
+        <FluentComboBox
+          v-model="selectedId"
+          :items="instanceItems"
+          label="想听哪个世界的心跳？"
+          placeholder="先选一个世界吧"
+          class="log-picker"
+        />
+        <FluentToggleSwitch
+          v-model="autoRefresh"
+          label="跟着它一起呼吸"
+        />
+      </div>
+      <div class="control-meta">
+        <span class="rl-chip" :class="{ accent: autoRefresh }">
+          {{ autoRefresh ? '每 4 秒轻轻听一次' : '安静地停在这里' }}
+        </span>
+        <span class="log-count">{{ logLineCount }} 行心跳</span>
+      </div>
+    </FluentCard>
+
+    <FluentCard v-if="selectedInstance && log" class="log-card">
+      <div class="log-head">
+        <div class="log-path">
+          <FluentIcon icon="document-text-20-regular" :width="16" />
+          <span class="rl-mono">{{ log.path }}</span>
+        </div>
+        <div class="log-actions">
+          <span v-if="log.truncated" class="rl-chip">只翻了最后几页</span>
+          <FluentButton variant="subtle" size="sm" @click="copyLog">
+            <FluentIcon :icon="copied ? 'checkmark-16-regular' : 'copy-16-regular'" :width="14" />
+            {{ copied ? '已经收好了' : '抄下这一页' }}
+          </FluentButton>
+        </div>
+      </div>
+      <pre v-if="log.lines.length" class="log-viewer"><code>{{ log.lines.join('\n') }}</code></pre>
+      <div v-else class="log-blank">
+        <FluentIcon icon="document-text-20-regular" :width="28" />
+        <p>这一页还是空的……启动一次游戏，故事就会在这里留下痕迹。</p>
+      </div>
+    </FluentCard>
+
+    <FluentCard v-else class="log-empty-card">
+      <FluentEmptyState
+        icon="document-text-20-regular"
+        :title="app.instances.length ? '人家正在翻开这一页……' : '还没有可以听的世界呢'"
+        :description="
+          app.instances.length
+            ? '等世界把心跳写下来，人家就念给你听。'
+            : '先去「世界」页找一个世界，好吗？'
+        "
+      />
+    </FluentCard>
+
+    <div class="log-footnote">
+      <FluentIcon icon="info-20-regular" :width="15" />
+      这里只读本地 logs 文件夹里的 latest.log。涟漪不会把你的心跳送去别处。
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.log-alert {
+  margin-bottom: 14px;
+}
+
+.log-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+}
+
+.control-main {
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  flex: 1;
+  min-width: 0;
+}
+
+.log-picker {
+  flex: 0 1 360px;
+}
+
+.control-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.log-count {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.log-card {
+  margin-top: 14px;
+  overflow: hidden;
+}
+
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.log-path {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.log-path span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.log-viewer {
+  margin: 0;
+  padding: 16px 18px;
+  max-height: 56vh;
+  overflow: auto;
+  background: color-mix(in srgb, var(--bg-code) 82%, transparent);
+  color: var(--text-code);
+  font-size: 11.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.log-blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 44px 20px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.log-blank p {
+  font-size: 12px;
+}
+
+.log-empty-card {
+  margin-top: 14px;
+  padding: 18px;
+}
+
+.log-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .log-controls,
+  .control-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .log-picker {
+    flex-basis: auto;
+  }
+
+  .control-meta {
+    align-items: flex-start;
+  }
+}
+</style>

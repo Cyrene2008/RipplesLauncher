@@ -1,0 +1,244 @@
+# 架构
+
+> 版本：26.0.0 · 基础骨架
+>
+> 目标：本地优先、去中心化、可审计。远程能力只保留“启动器自更新”这一条，并且必须签名、可验证、可回滚。
+
+---
+
+## 1. 总览
+
+```text
+┌────────────────────────────────────────────────────────────┐
+│ Vue 3 + TypeScript + Vue Router + Pinia                    │
+│                                                            │
+│  App.vue ── FluentTheme                                    │
+│  MainLayout ── AppTitleBar + FluentNavigationView          │
+│  Views: Home / Worlds / Detail / Logs / Settings / About   │
+│  Stores: app / settings                                    │
+│  Bridge: invoke + browser mock                             │
+└───────────────────────────┬────────────────────────────────┘
+                            │ Tauri IPC
+┌───────────────────────────▼────────────────────────────────┐
+│ Rust / Tauri 2                                             │
+│                                                            │
+│  commands.rs ── 受控命令面                                  │
+│  java.rs     ── Java 发现与探测                             │
+│  instance.rs ── 实例/资源/日志扫描与安全重命名               │
+│  launch.rs   ── 版本继承、规则、参数、natives、进程          │
+│  model.rs    ── camelCase DTO                               │
+└───────────────────────────┬────────────────────────────────┘
+                            │ 本地文件系统 / 子进程
+┌───────────────────────────▼────────────────────────────────┐
+│ 用户自己的 .minecraft / 实例目录 / Java / 日志              │
+│ （RL 不托管、不镜像、不分发这些内容）                        │
+└────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. 前端
+
+### 2.1 入口与外壳
+
+| 文件 | 职责 |
+|---|---|
+| `src/main.ts` | 创建 Vue、Pinia、Router；注册按需生成的 Fluent 图标子集；引入组件库样式 |
+| `src/App.vue` | `FluentTheme`（主题/材质/点缀色）；挂载后初始化 app store |
+| `src/layouts/MainLayout.vue` | 标题栏、侧栏导航、路由内容、状态栏 |
+| `src/components/AppTitleBar.vue` | 无边框窗口拖动区、窗口控制（Tauri window API） |
+| `src/router/index.ts` | hash 路由：首页/世界/详情/心跳/习惯/关于 |
+| `src/styles/main.css` | 设计令牌、页面骨架、通用卡片/网格/过渡 |
+
+### 2.2 页面
+
+| 路由 | 页面 | 作用 |
+|---|---|---|
+| `/` | `HomeView` | 品牌 Hero、当前世界、启动、离线档案、边界提示 |
+| `/instances` | `InstancesView` | 游戏目录、扫描、搜索、实例卡 |
+| `/instances/:id` | `InstanceDetailView` | 概览、模组/资源包/光影/存档、启用/停用 |
+| `/logs` | `LogsView` | 选择实例、读取 `latest.log` 尾部、自动刷新、复制 |
+| `/settings` | `SettingsView` | 主题、点缀色、材质、Java、目录、内存、离线名、更新/托盘/进阶 |
+| `/about` | `AboutView` | 版本规则、原则、技术栈、参照与边界 |
+
+### 2.3 状态
+
+| Store | 状态 | 行为 |
+|---|---|---|
+| `useSettingsStore` | theme / accent / material / language / gameDirectory / javaPath / memoryMb / window / closeToTray / updateChannel / offlineUsername | 读取/写入 `localStorage`（key `ripples.settings.v1`）；`reset()` |
+| `useAppStore` | appInfo / javaList / instances / activeInstanceId / loading / error / launchState / lastLaunchPid | `initialize`、`refreshInstances`、`detectJava`、`setActiveInstance`、`launchActive` |
+
+设计约束：
+
+- **浏览器预览必须可用**：`bridge` 在非 Tauri 环境返回 mock 数据，便于 UI 开发。
+- **不把技术错误直接抛给用户**：桌面命令失败时，文案仍是昔涟的口吻；技术细节留给日志/未来的诊断页。
+- **设置即时保存**：当前使用 `watch(deep)` 写 `localStorage`；后续迁移到 Rust 配置 + 原子写。
+
+### 2.4 Tauri 桥接
+
+`src/lib/bridge.ts`：
+
+```ts
+isTauri()            // 检测 __TAURI_INTERNALS__
+call<T>(cmd, args, fallback)
+getAppInfo()         // get_app_info
+detectJava()         // detect_java
+scanInstances(root)  // scan_instances
+scanInstanceResources(gameDir, kind)
+setResourceEnabled(path, enabled)
+readLogTail(gameDir, maxLines)
+revealPath(path)
+openUrl(url)
+launchInstance(gameDir, instanceId, options)
+```
+
+所有命令参数使用 camelCase；Rust 侧用 `#[tauri::command(rename_all = "camelCase")]` 与 `#[serde(rename_all = "camelCase")]` 对齐。
+
+---
+
+## 3. Rust 核心
+
+### 3.1 命令面
+
+| 命令 | 作用 | 风险边界 |
+|---|---|---|
+| `get_app_info` | 返回名称/版本/平台/架构 | 只读 |
+| `detect_java` | 扫描 JAVA_HOME、PATH、常见 JDK 目录；执行 `java -XshowSettings:properties -version` | 只读；不执行目标代码 |
+| `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
+| `scan_instance_resources` | 扫描 `mods`/`resourcepacks`/`shaderpacks`/`datapacks`/`saves` | 只读 |
+| `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名 | 只改目标文件；同名冲突拒绝；存档拒绝 |
+| `read_log_tail` | 读取 `logs/latest.log` 或最新 `.log` 的最后 512 KB | 只读 |
+| `reveal_path` | 在文件管理器中打开路径 | 路径必须存在 |
+| `open_url` | 打开 http/https 链接 | 拒绝其他 scheme |
+| `launch_instance` | 组装并启动本地 Java 进程 | 只读本地文件 + 启动进程；不下载 |
+
+### 3.2 Java 发现
+
+1. 候选：`JAVA_HOME`、`JDK_HOME`、`PATH`、常见 JDK 根目录（Program Files / Adoptium / Microsoft / Zulu / BellSoft / Corretto / Semeru / RedHat / Azul / JetBrains / `.jdks` / `.sdkman`）。
+2. 递归扫描深度 4，找 `bin/java.exe`（或 `bin/java`）。
+3. 去重后执行 `-XshowSettings:properties -version`（Windows 下 `CREATE_NO_WINDOW`）。
+4. 解析 `java.version`、`java.vendor`、`os.arch`；从版本号推导 major（支持 `1.8.0_xxx`）。
+5. 过滤 major < 5 或 > 120；判断 64 位；按 major 降序排序。
+
+已知限制：还没有做 Java 兼容矩阵（MC 版本 / 加载器 / OptiFine / Forge 的特殊范围），也没有自动下载 JDK。下一步在“实例设置”里补。
+
+### 3.3 实例扫描
+
+1. 目录来源：传入目录、`%APPDATA%\.minecraft`、用户目录 `.minecraft`、当前目录 `.minecraft`/`instances`、Prism/MultiMC 的 `instances` 父目录。
+2. 目录候选：自身含 `versions`、含 `.minecraft/versions`、含 `minecraft/versions`，或子目录满足其一。
+3. 每个 `versions/<folder>` 找 `<folder>.json`，否则找含 `mainClass` 的第一个 `.json`。
+4. 读取 `id`、`inheritsFrom`、`libraries`，识别加载器：NeoForge → Quilt → Fabric → Forge → OptiFine → LiteLoader → 原版。
+5. 统计 `mods`（仅启用 `.jar`）、`resourcepacks`、`shaderpacks`、`saves`；判断 `assets/indexes` 是否存在。
+6. 最近修改时间取版本 JSON 的 mtime；按时间倒序。
+
+### 3.4 资源扫描与启用/停用
+
+- 扫描顶层目录（不做递归），跳过隐藏文件。
+- 模组：`.jar`、`.jar.disabled`、`.jar.old`；显示名去掉后缀与扩展名。
+- 资源包/光影/数据包：`.zip` 或目录，支持 `.disabled`/`.old`。
+- 存档：只列目录，不提供启停。
+- 描述：资源包读 `pack.mcmeta`；Fabric 模组读 `fabric.mod.json`；Forge 模组尝试读 `META-INF/mods.toml` 的 `description`；否则用“本地模组/资源包/光影/存档”。
+- 启停：在已知目录内重命名；目标已存在则拒绝；不会删除文件。
+
+### 3.5 启动链
+
+`launch_instance(game_dir, instance_id, options)`：
+
+1. **校验**：实例名不含 `..`/斜杠；游戏目录与版本目录存在；Java 可执行文件存在；`mainClass` 非空。
+2. **版本继承**：读取 `<id>.json`；递归 `inheritsFrom`（深度 ≤ 16）；子版本覆盖 `mainClass`、`assets`、`jar`、`type`；libraries 以 name 去重（子覆盖父）；`arguments.jvm/game` 父 + 子拼接。
+3. **规则过滤**：`rules` 的 `os.name`、`os.arch`、`features`；未知 feature 视为 false；`os.version` 暂不匹配（已知限制）。
+4. **Natives**：按 `natives` 分类器找 native jar；解压到 `versions/<id>/natives-rl`；跳过 `META-INF/`、`extract.exclude`、目录；使用 `enclosed_name` 防 Zip Slip。
+5. **Classpath**：版本核心 jar + 规则允许的 library artifact；缺失文件汇总后拒绝启动（避免启动到一半才崩）。
+6. **资源索引**：`assetIndex.id` 或 `assets` 或 `legacy`；索引缺失只警告，不阻止（有些实例仍能启动）。
+7. **参数**：JVM 模板 + 游戏模板；替换 `${classpath}`、`${natives_directory}`、`${game_directory}`、`${assets_root}`、`${assets_index_name}`、`${auth_player_name}`、`${auth_uuid}`、`${auth_access_token}`、`${user_type}`、`${version_type}`、`${resolution_width/height}` 等；补 `-Xmx/-Xms`、`-Dlog4j2.formatMsgNoLookups=true`、launcher brand/version；补缺失的 `--username/--gameDir/...`。
+8. **离线 UUID**：`MD5("OfflinePlayer:<name>")`，设置 version/variant 位，格式化为 UUID。
+9. **启动**：`java` + JVM 参数 + mainClass + 游戏参数；工作目录为游戏目录；stdout/stderr 写入 `logs/ripples-<timestamp>.log`；Windows 隐藏控制台；返回 PID/命令/日志路径/警告。
+
+已知限制：
+
+- 还没有 watcher（窗口、日志阶段、退出码、崩溃分类）。
+- 还没有取消/杀进程。
+- 没有 Java/加载器兼容矩阵。
+- 没有资源对象完整性校验（只检查索引文件）。
+- 没有账号 Token/皮肤；只有离线。
+- 旧版 `minecraftArguments` 只做空白切分，未处理引号。
+- `os.version` 规则未实现，少数库可能选错。
+- 自定义命令/启动前命令不提供。
+
+---
+
+## 4. 安全与信任边界
+
+### 4.1 已做
+
+- Tauri CSP：默认只允许 `self`、本地 asset、IPC、开发期 localhost；`style-src 'unsafe-inline'` 是组件库需要。
+- 远程能力最小化：没有内容下载、没有遥测、没有远程 XAML、没有任意命令执行。
+- 路径：启动与扫描使用 `Path`；natives 使用 `enclosed_name`；资源启停只允许已知子目录。
+- 链接：`open_url` 只允许 http/https；`reveal_path` 要求路径存在。
+- 隐私：设置只存本机；日志只读本地；没有账号上传。
+
+### 4.2 待补
+
+- 配置文件原子写 + 备份 + 迁移日志。
+- 凭据放 OS 密钥库（Windows Credential Manager/DPAPI），配置文件只存引用。
+- 自更新签名清单（Ed25519）、SHA-256、原子替换、健康检查、回滚。
+- 统一 canonicalize / 配额 / 符号链接拒绝（整合包导入、natives、资源扫描）。
+- 日志字段白名单与脱敏（未来导出/诊断）。
+- 可访问性：焦点环、`prefers-reduced-motion`、200% 缩放、键盘导航。
+
+---
+
+## 5. 持久化
+
+当前：
+
+- 设置：WebView `localStorage`，key `ripples.settings.v1`。
+- 游戏内容：用户自己的目录，RL 只读/重命名。
+- 日志：用户自己的 `logs`。
+
+计划：
+
+```text
+%APPDATA%/RipplesLauncher/
+  settings.toml        # 非机密设置
+  instances.toml       # 实例覆盖（可选）
+  cache/               # 可重建缓存
+  logs/                # 启动器日志（轮换）
+```
+
+- 机密（未来账号 Token）→ OS 密钥库。
+- 写入：临时文件 + fsync + rename；迁移先写日志，成功后提交。
+- 导入/导出：导出时脱敏，不包含 Token/密码/绝对用户路径。
+
+---
+
+## 6. 构建与验证
+
+```bash
+bun install
+bun run icons:build   # 生成按需 Fluent 图标子集
+bun run typecheck
+bun run build
+cargo check --manifest-path src-tauri/Cargo.toml
+bun run tauri:build
+```
+
+当前验证结果（26.0.0）：
+
+- `bun run typecheck`：通过。
+- `bun run build`：通过；主包约 226 KB（图标子集优化后）。
+- `cargo check`：通过。
+- 未执行：`tauri:build`（打包耗时较长，留到发布前）。
+
+---
+
+## 7. 扩展点
+
+| 扩展 | 设计 |
+|---|---|
+| 内容源 | **不内置**。如果未来由用户自行安装插件，必须显式启用、来源可见、默认关闭；核心不提供下载 UI。 |
+| 本地导入器 | 整合包/实例导入器只读本地文件，返回“缺文件清单”，不自动联网。 |
+| 崩溃规则 | 本地 JSON/TOML 规则表，可测试、可扩展；不执行规则中的代码。 |
+| 主页 | 声明式 JSON 卡片 DSL + 能力白名单；禁止 XAML/JS。 |
+| 主题 | CSS 变量/OKLCH 设计令牌；支持高对比度、减少动画。 |
+| 自更新 | 独立 helper；只接受签名清单中的固定路径/哈希；A/B 目录 + 回滚。 |

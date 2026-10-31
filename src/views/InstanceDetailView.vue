@@ -1,0 +1,581 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  FluentButton,
+  FluentCard,
+  FluentEmptyState,
+  FluentIcon,
+  FluentInfoBar,
+  FluentSegmented,
+} from 'vue-fluent-widgets'
+import { bridge, isTauri } from '@/lib/bridge'
+import { useAppStore } from '@/stores/app'
+import type { ResourceEntry } from '@/types'
+
+const app = useAppStore()
+const route = useRoute()
+const router = useRouter()
+
+const tab = ref('overview')
+const resources = ref<ResourceEntry[]>([])
+const loadingResources = ref(false)
+const resourceError = ref('')
+const togglingPath = ref('')
+
+const tabs = [
+  { label: '概览', value: 'overview' },
+  { label: '模组', value: 'mod' },
+  { label: '资源包', value: 'resourcepack' },
+  { label: '光影', value: 'shaderpack' },
+  { label: '存档', value: 'save' },
+]
+
+const instance = computed(() => {
+  const id = String(route.params.id ?? '')
+  return app.instances.find((item) => item.id === id) ?? null
+})
+
+const activeTabLabel = computed(
+  () => tabs.find((item) => item.value === tab.value)?.label ?? '概览',
+)
+
+async function loadResources(kind: string): Promise<void> {
+  if (!instance.value || kind === 'overview') return
+  loadingResources.value = true
+  resourceError.value = ''
+  try {
+    resources.value = await bridge.scanInstanceResources(
+      instance.value.gameDir,
+      kind as ResourceEntry['kind'],
+    )
+  } catch (error) {
+    resourceError.value = error instanceof Error ? error.message : String(error)
+    resources.value = []
+  } finally {
+    loadingResources.value = false
+  }
+}
+
+watch(
+  [tab, instance],
+  () => {
+    void loadResources(tab.value)
+  },
+  { immediate: true },
+)
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`
+}
+
+function relativeTime(seconds: number): string {
+  if (!seconds) return '还没有留下痕迹'
+  const diff = Math.max(0, Date.now() / 1000 - seconds)
+  if (diff < 60) return '刚刚'
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
+  return `${Math.floor(diff / 86400)} 天前`
+}
+
+function reveal(): void {
+  if (instance.value) void bridge.revealPath(instance.value.gameDir)
+}
+
+async function toggleResource(item: ResourceEntry): Promise<void> {
+  if (item.kind === 'save' || togglingPath.value) return
+  togglingPath.value = item.path
+  resourceError.value = ''
+  try {
+    if (!isTauri()) {
+      item.enabled = !item.enabled
+      return
+    }
+    const updated = await bridge.setResourceEnabled(item.path, !item.enabled)
+    const index = resources.value.findIndex((entry) => entry.path === item.path)
+    if (index >= 0) {
+      resources.value[index] = updated
+    }
+  } catch (error) {
+    resourceError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    togglingPath.value = ''
+  }
+}
+
+function launch(): void {
+  app.setActiveInstance(instance.value?.id ?? '')
+  void app.launchActive()
+}
+</script>
+
+<template>
+  <div class="page page-narrow">
+    <div class="detail-back">
+      <FluentButton variant="subtle" size="sm" @click="router.push('/instances')">
+        <FluentIcon icon="arrow-left-16-regular" :width="15" />
+        回到世界列表
+      </FluentButton>
+    </div>
+
+    <template v-if="instance">
+      <header class="detail-hero rl-card">
+        <div class="detail-icon">
+          <FluentIcon icon="layer-20-regular" :width="30" />
+        </div>
+        <div class="detail-copy">
+          <div class="detail-kicker">属于你的世界</div>
+          <h1>{{ instance.name }}</h1>
+          <div class="detail-chips">
+            <span class="rl-chip accent">{{ instance.loader }}</span>
+            <span class="rl-chip">{{ instance.version }}</span>
+            <span class="rl-chip">{{ instance.modCount }} 个模组</span>
+            <span class="rl-chip">{{ instance.saveCount }} 个存档</span>
+          </div>
+        </div>
+        <div class="detail-actions">
+          <FluentButton variant="secondary" @click="reveal">
+            <FluentIcon icon="folder-20-regular" :width="16" />
+            去看看
+          </FluentButton>
+          <FluentButton variant="primary" @click="launch">
+            <FluentIcon icon="play-20-filled" :width="16" />
+            出发吧
+          </FluentButton>
+        </div>
+      </header>
+
+      <div class="detail-tabs">
+        <FluentSegmented v-model="tab" :items="tabs" />
+      </div>
+
+      <FluentInfoBar
+        v-if="resourceError"
+        severity="error"
+        title="有几件东西没有读出来……"
+        :message="resourceError"
+        :closable="false"
+        class="detail-alert"
+      />
+
+      <template v-if="tab === 'overview'">
+        <div class="rl-grid two overview-grid">
+          <FluentCard class="overview-card">
+            <div class="overview-title">它住的地方</div>
+            <div class="overview-rows">
+              <div class="overview-row">
+                <span>世界的位置</span>
+                <strong class="rl-mono">{{ instance.gameDir }}</strong>
+              </div>
+              <div class="overview-row">
+                <span>版本的小房间</span>
+                <strong class="rl-mono">{{ instance.versionDir }}</strong>
+              </div>
+              <div class="overview-row">
+                <span>资源索引</span>
+                <strong>{{ instance.hasAssets ? '已经准备好了' : '还缺一页' }}</strong>
+              </div>
+              <div class="overview-row">
+                <span>上次有人来过</span>
+                <strong>{{ relativeTime(instance.lastModified) }}</strong>
+              </div>
+            </div>
+          </FluentCard>
+
+          <FluentCard class="overview-card">
+            <div class="overview-title">它收藏的东西</div>
+            <div class="content-stats">
+              <div class="content-stat">
+                <strong>{{ instance.modCount }}</strong>
+                <span>模组</span>
+              </div>
+              <div class="content-stat">
+                <strong>{{ instance.resourcePackCount }}</strong>
+                <span>资源包</span>
+              </div>
+              <div class="content-stat">
+                <strong>{{ instance.shaderPackCount }}</strong>
+                <span>光影</span>
+              </div>
+              <div class="content-stat">
+                <strong>{{ instance.saveCount }}</strong>
+                <span>存档</span>
+              </div>
+            </div>
+            <div class="overview-note">
+              这些数字是人家从本地小抽屉里数出来的。涟漪不会悄悄替换、更新，也不会把它们送去别处。
+            </div>
+          </FluentCard>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="resource-head">
+          <div class="section-title">{{ activeTabLabel }}</div>
+          <FluentButton variant="subtle" size="sm" @click="loadResources(tab)">
+            <FluentIcon icon="arrow-clockwise-16-regular" :width="14" />
+            再看一眼
+          </FluentButton>
+        </div>
+
+        <FluentCard v-if="loadingResources" class="resource-loading">
+          <FluentIcon icon="arrow-clockwise-20-regular" :width="18" class="spin" />
+          人家正在翻开这些页……
+        </FluentCard>
+
+        <div v-else-if="resources.length" class="resource-list">
+          <FluentCard v-for="item in resources" :key="item.path" class="resource-item">
+            <div class="resource-icon">
+              <FluentIcon
+                :icon="
+                  item.kind === 'shaderpack'
+                    ? 'sparkle-20-regular'
+                    : item.kind === 'resourcepack'
+                      ? 'image-20-regular'
+                      : item.kind === 'save'
+                        ? 'save-20-regular'
+                        : 'puzzle-piece-20-regular'
+                "
+                :width="18"
+              />
+            </div>
+            <div class="resource-copy">
+              <div class="resource-name">{{ item.name }}</div>
+              <div class="resource-desc">{{ item.description || item.path }}</div>
+            </div>
+            <span class="resource-size">{{ formatBytes(item.size) }}</span>
+            <button
+              v-if="item.kind !== 'save'"
+              class="resource-toggle"
+              type="button"
+              :title="item.enabled ? '先把它收起来' : '让它回来'"
+              :disabled="togglingPath === item.path"
+              @click="toggleResource(item)"
+            >
+              <FluentIcon
+                :icon="item.enabled ? 'eye-off-16-regular' : 'eye-16-regular'"
+                :width="15"
+              />
+            </button>
+            <span class="rl-chip" :class="{ accent: item.enabled }">
+              {{ item.enabled ? '已启用' : '已停用' }}
+            </span>
+          </FluentCard>
+        </div>
+
+        <FluentCard v-else class="resource-empty">
+          <FluentEmptyState
+            icon="folder-20-regular"
+            :title="`这个世界还没有本地${activeTabLabel}呢`"
+            description="把喜欢的东西放进对应的小抽屉，再点「再看一眼」……涟漪只替你整理，不会替你去取。"
+          />
+        </FluentCard>
+      </template>
+    </template>
+
+    <FluentCard v-else class="detail-missing">
+      <FluentEmptyState
+        icon="apps-list-20-regular"
+        title="没有找到这个世界呢"
+        description="它也许搬家了，也许只是人家还没找到……要回去看看吗？"
+      />
+      <div class="missing-actions">
+        <FluentButton variant="primary" @click="router.push('/instances')">回到世界列表</FluentButton>
+      </div>
+    </FluentCard>
+  </div>
+</template>
+
+<style scoped>
+.detail-back {
+  margin-bottom: 12px;
+}
+
+.detail-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 24px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 88% 10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 34%),
+    color-mix(in srgb, var(--bg-card) 90%, transparent);
+}
+
+.detail-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), color-mix(in srgb, var(--accent) 55%, #0d1324 45%));
+  color: #fff;
+  box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--accent) 80%, transparent);
+  flex-shrink: 0;
+}
+
+.detail-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-kicker {
+  font-size: 9.5px;
+  letter-spacing: 1.7px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.detail-copy h1 {
+  margin-top: 3px;
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.detail-chips {
+  display: flex;
+  gap: 7px;
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.detail-tabs {
+  margin: 18px 0 14px;
+}
+
+.detail-alert {
+  margin-bottom: 14px;
+}
+
+.overview-grid {
+  align-items: stretch;
+}
+
+.overview-card {
+  padding: 20px;
+}
+
+.overview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.overview-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.overview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.overview-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.overview-row strong {
+  min-width: 0;
+  max-width: 68%;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.content-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.content-stat {
+  padding: 14px 10px;
+  border-radius: 12px;
+  text-align: center;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.content-stat strong {
+  display: block;
+  font-family: var(--font-num);
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.content-stat span {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.overview-note {
+  margin-top: 14px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.resource-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.resource-head .section-title {
+  flex: 1;
+  margin-top: 4px;
+}
+
+.resource-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 22px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.resource-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resource-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.resource-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--rl-accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.resource-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.resource-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.resource-desc {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resource-size {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.resource-toggle {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.resource-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--accent);
+}
+
+.resource-toggle:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.resource-empty,
+.detail-missing {
+  padding: 18px;
+}
+
+.detail-missing {
+  margin-top: 30px;
+}
+
+.missing-actions {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 24px;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 900px) {
+  .detail-hero {
+    flex-wrap: wrap;
+  }
+
+  .detail-actions {
+    width: 100%;
+  }
+
+  .detail-actions :deep(.fluent-btn) {
+    flex: 1;
+  }
+
+  .content-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

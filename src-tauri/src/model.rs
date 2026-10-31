@@ -1,0 +1,80 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub identifier: String,
+    pub tauri_version: String,
+    pub os: String,
+    pub arch: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaInfo {
+    pub path: String,
+    pub version: String,
+    pub vendor: String,
+    pub major: u32,
+    pub architecture: String,
+    pub is64_bit: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceSummary {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub loader: String,
+    pub game_dir: String,
+    pub version_dir: String,
+    pub mod_count: usize,
+    pub resource_pack_count: usize,
+    pub shader_pack_count: usize,
+    pub save_count: usize,
+    pub last_modified: u64,
+    pub has_assets: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceEntry {
+    pub name: String,
+    pub path: String,
+    pub enabled: bool,
+    pub size: u64,
+    pub kind: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogTail {
+    pub path: String,
+    pub lines: Vec<String>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchOptions {
+    pub java_path: String,
+    pub memory_mb: u32,
+    pub username: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub extra_jvm_args: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchResult {
+    pub pid: u32,
+    pub command: String,
+    pub log_path: String,
+    pub warnings: Vec<String>,
+}
