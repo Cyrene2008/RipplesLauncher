@@ -84,16 +84,18 @@ RL 采用同样的**语法**，但内容与布局按启动器重新组织。
 | 场景 | 组件 |
 |---|---|
 | 主题/材质/点缀色 | `FluentTheme` + CSS 变量 |
-| 侧栏 | `FluentNavigationView`（隐藏 pane header，自定义选中样式） |
+| 侧栏 | `FluentNavigationView`（隐藏 pane header，自定义选中样式；任务数量作为 badge） |
 | 卡片/面板 | `FluentCard` |
-| 主/次按钮 | `FluentButton`（primary / secondary / subtle） |
+| 主/次/危险按钮 | `FluentButton`（primary / secondary / subtle / danger） |
 | 实例选择 | `FluentComboBox` |
-| 分段筛选 | `FluentSegmented` |
+| 分段筛选 | `FluentSegmented`（世界：全部/收藏/藏起来；实例详情：概览/模组/资源包/光影/存档） |
 | 开关 | `FluentToggleSwitch` |
 | 设置行 | `FluentSettingsCard` |
 | 提示 | `FluentInfoBar` |
 | 空态 | `FluentEmptyState` |
 | 加载 | `FluentProgressRing` / 自定义旋转图标 |
+| 任务卡 | `FluentCard` + 自绘进度条 + 子步骤圆点 |
+| 批量整理栏 | 底部 sticky 半透明卡片，包含放回/收起/移入回收站/取消选择 |
 | 图标 | `FluentIcon` + 按需生成的 Fluent 图标子集 |
 
 ---
@@ -150,10 +152,13 @@ RL 采用同样的**语法**，但内容与布局按启动器重新组织。
 |---|---|
 | `src/styles/main.css` | 浅粉主题变量、页面骨架、通用卡片/网格 |
 | `src/components/AppTitleBar.vue` | 40px 标题栏、品牌标、窗口按钮 |
-| `src/layouts/MainLayout.vue` | 236px 侧栏、选中态、状态栏 |
-| `src/views/HomeView.vue` | 居中页头、当前世界、启动台、最近世界 |
-| `src/views/InstancesView.vue` | 扫描卡、搜索、世界列表 |
-| `src/views/InstanceDetailView.vue` | 世界头部、分段标签、资源列表 |
+| `src/layouts/MainLayout.vue` | 236px 侧栏、选中态、任务 badge、状态栏 |
+| `src/views/HomeView.vue` | 居中页头、当前世界、启动台、最近世界、取消启动 |
+| `src/views/InstancesView.vue` | 扫描卡、搜索、全部/收藏/藏起来、收藏/隐藏/回收站 |
+| `src/views/InstanceDetailView.vue` | 世界头部、分段标签、资源多选与批量整理 |
+| `src/views/TasksView.vue` | 任务列表、进度条、子步骤、清理已完成 |
 | `src/views/LogsView.vue` | 心跳选择、日志查看、轻量分析 |
 | `src/views/SettingsView.vue` | WinUI3 设置卡、滑条、开关、色板 |
 | `src/views/AboutView.vue` | 关于、版本规则、技术栈、边界 |
+| `src/stores/tasks.ts` | 任务模型与进度/步骤状态 |
+| `src-tauri/src/config.rs` | 设置落盘、备份、损坏回退 |

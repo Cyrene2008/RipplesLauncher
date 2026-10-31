@@ -530,6 +530,60 @@ fn non_empty(value: &str) -> Option<String> {
     }
 }
 
+pub fn delete_instance(game_dir: &str, instance_id: &str) -> Result<(), String> {
+    if instance_id.is_empty()
+        || instance_id.contains("..")
+        || instance_id.contains('/')
+        || instance_id.contains('\\')
+    {
+        return Err("这个名字里藏着不该有的小路……人家不敢动。".to_string());
+    }
+
+    let versions = PathBuf::from(game_dir).join("versions");
+    let target = versions.join(instance_id);
+    if !target.is_dir() {
+        return Err("人家没有找到这个世界的小房间……".to_string());
+    }
+
+    let canonical_versions = versions
+        .canonicalize()
+        .map_err(|error| format!("人家找不到 versions 的位置……{error}"))?;
+    let canonical_target = target
+        .canonicalize()
+        .map_err(|error| format!("人家找不到这个世界的位置……{error}"))?;
+    if !canonical_target.starts_with(&canonical_versions) {
+        return Err("这条路不属于 versions……人家不敢动它。".to_string());
+    }
+
+    trash::delete(&canonical_target)
+        .map_err(|error| format!("人家想把它轻轻放进回收站，可是没有成功……{error}"))?;
+    Ok(())
+}
+
+pub fn delete_resources(paths: Vec<String>) -> Result<usize, String> {
+    let mut deleted = 0;
+    for raw in paths {
+        let path = PathBuf::from(&raw);
+        if !path.exists() {
+            continue;
+        }
+        let parent_name = path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        if !matches!(
+            parent_name,
+            "mods" | "resourcepacks" | "shaderpacks" | "datapacks"
+        ) {
+            return Err("这个位置不在人家认识的小抽屉里……".to_string());
+        }
+        trash::delete(&path).map_err(|error| format!("{raw} 没有放进回收站……{error}"))?;
+        deleted += 1;
+    }
+    Ok(deleted)
+}
+
 pub fn read_log_tail(game_dir: &str, max_lines: usize) -> Result<LogTail, String> {
     let game_dir = PathBuf::from(game_dir);
     let logs_dir = game_dir.join("logs");

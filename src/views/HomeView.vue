@@ -33,7 +33,8 @@ const selectedId = computed({
 const launchLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在替你整理行囊……'
   if (app.launchState === 'launching') return '门正在轻轻打开……'
-  if (app.launchState === 'running') return '再出发一次'
+  if (app.launchState === 'canceling') return '正在停下……'
+  if (app.launchState === 'running') return '故事正在发生'
   if (app.launchState === 'error') return '再轻轻推一次'
   return '出发吧'
 })
@@ -43,7 +44,9 @@ const launchDisabled = computed(
     !active.value ||
     !settings.javaPath ||
     app.launchState === 'preparing' ||
-    app.launchState === 'launching',
+    app.launchState === 'launching' ||
+    app.launchState === 'running' ||
+    app.launchState === 'canceling',
 )
 
 const ready = computed(() => Boolean(app.instances.length && settings.javaPath))
@@ -97,6 +100,10 @@ function openInstance(id: string): void {
 
 function launch(): void {
   void app.launchActive()
+}
+
+function cancel(): void {
+  void app.cancelLaunch()
 }
 </script>
 
@@ -177,7 +184,19 @@ function launch(): void {
                 <FluentIcon icon="play-20-filled" :width="18" />
                 {{ launchLabel }}
               </FluentButton>
-              <FluentButton variant="secondary" @click="router.push('/instances')">
+              <FluentButton
+                v-if="app.launchState === 'running' || app.launchState === 'launching'"
+                variant="secondary"
+                @click="cancel"
+              >
+                <FluentIcon icon="stop-20-regular" :width="16" />
+                先停下
+              </FluentButton>
+              <FluentButton
+                v-else-if="app.launchState !== 'canceling'"
+                variant="secondary"
+                @click="router.push('/instances')"
+              >
                 <FluentIcon icon="apps-list-20-regular" :width="16" />
                 整理世界
               </FluentButton>
@@ -272,6 +291,17 @@ function launch(): void {
           </div>
 
           <FluentButton
+            v-if="app.launchState === 'running' || app.launchState === 'launching'"
+            variant="secondary"
+            size="lg"
+            class="dock-launch"
+            @click="cancel"
+          >
+            <FluentIcon icon="stop-20-regular" :width="19" />
+            先停下
+          </FluentButton>
+          <FluentButton
+            v-else
             variant="primary"
             size="lg"
             :disabled="launchDisabled"

@@ -11,17 +11,37 @@ import {
 } from 'vue-fluent-widgets'
 import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
+import { useTasksStore } from '@/stores/tasks'
 import type { ResourceEntry } from '@/types'
 
 const app = useAppStore()
+const tasks = useTasksStore()
 const route = useRoute()
 const router = useRouter()
 
-const tab = ref('overview')
+const tabValues = ['overview', 'mod', 'resourcepack', 'shaderpack', 'save']
+const initialTab =
+  typeof route.query.tab === 'string' && tabValues.includes(route.query.tab)
+    ? route.query.tab
+    : 'overview'
+const tab = ref(initialTab)
 const resources = ref<ResourceEntry[]>([])
 const loadingResources = ref(false)
 const resourceError = ref('')
 const togglingPath = ref('')
+const selectedPaths = ref<string[]>([])
+const batchBusy = ref(false)
+const deleteArmed = ref(false)
+let deleteTimer: number | undefined
+
+const selectableResources = computed(() =>
+  resources.value.filter((item) => item.kind !== 'save'),
+)
+const allSelected = computed(
+  () =>
+    selectableResources.value.length > 0 &&
+    selectedPaths.value.length === selectableResources.value.length,
+)
 
 const tabs = [
   { label: '概览', value: 'overview' },
@@ -44,6 +64,8 @@ async function loadResources(kind: string): Promise<void> {
   if (!instance.value || kind === 'overview') return
   loadingResources.value = true
   resourceError.value = ''
+  selectedPaths.value = []
+  deleteArmed.value = false
   try {
     resources.value = await bridge.scanInstanceResources(
       instance.value.gameDir,
@@ -64,6 +86,13 @@ watch(
   },
   { immediate: true },
 )
+
+watch(tab, (value) => {
+  const nextQuery = value === 'overview' ? {} : { tab: value }
+  if (String(route.query.tab ?? '') !== String(nextQuery.tab ?? '')) {
+    void router.replace({ query: nextQuery })
+  }
+})
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 B'
@@ -99,10 +128,125 @@ async function toggleResource(item: ResourceEntry): Promise<void> {
     if (index >= 0) {
       resources.value[index] = updated
     }
+    selectedPaths.value = selectedPaths.value.filter((path) => path !== item.path)
   } catch (error) {
     resourceError.value = error instanceof Error ? error.message : String(error)
   } finally {
     togglingPath.value = ''
+  }
+}
+
+function isSelected(path: string): boolean {
+  return selectedPaths.value.includes(path)
+}
+
+function toggleSelect(path: string): void {
+  const index = selectedPaths.value.indexOf(path)
+  if (index >= 0) {
+    selectedPaths.value.splice(index, 1)
+  } else {
+    selectedPaths.value.push(path)
+  }
+  deleteArmed.value = false
+}
+
+function toggleSelectAll(): void {
+  if (allSelected.value) {
+    selectedPaths.value = []
+  } else {
+    selectedPaths.value = selectableResources.value.map((item) => item.path)
+  }
+  deleteArmed.value = false
+}
+
+function clearSelection(): void {
+  selectedPaths.value = []
+  deleteArmed.value = false
+}
+
+async function applyBatch(enabled: boolean): Promise<void> {
+  if (!selectedPaths.value.length || batchBusy.value) return
+  const paths = [...selectedPaths.value]
+  const task = tasks.create(
+    enabled ? '把选中的东西放回来' : '把选中的东西收起来',
+    `共 ${paths.length} 件`,
+    ['准备', '逐件整理', '收尾'],
+  )
+  tasks.setStep(task.id, 0, 'done')
+  tasks.setStep(task.id, 1, 'running')
+  batchBusy.value = true
+  resourceError.value = ''
+  try {
+    if (!isTauri()) {
+      for (const item of resources.value) {
+        if (paths.includes(item.path)) item.enabled = enabled
+      }
+      tasks.setStep(task.id, 1, 'done')
+      tasks.setStep(task.id, 2, 'done')
+      tasks.complete(task.id)
+      clearSelection()
+      return
+    }
+    for (const [index, path] of paths.entries()) {
+      const item = resources.value.find((entry) => entry.path === path)
+      if (!item) continue
+      const updated = await bridge.setResourceEnabled(path, enabled)
+      const found = resources.value.findIndex((entry) => entry.path === path)
+      if (found >= 0) {
+        resources.value[found] = updated
+      }
+      tasks.setProgress(task.id, Math.round(((index + 1) / paths.length) * 100))
+    }
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+    clearSelection()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    tasks.fail(task.id, message)
+    resourceError.value = message
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+async function deleteBatch(): Promise<void> {
+  if (!selectedPaths.value.length || batchBusy.value) return
+  if (!deleteArmed.value) {
+    deleteArmed.value = true
+    if (deleteTimer) window.clearTimeout(deleteTimer)
+    deleteTimer = window.setTimeout(() => {
+      deleteArmed.value = false
+    }, 3200)
+    return
+  }
+
+  const paths = [...selectedPaths.value]
+  const task = tasks.create(
+    '把选中的东西放进回收站',
+    `共 ${paths.length} 件`,
+    ['准备', '放进回收站', '刷新'],
+  )
+  tasks.setStep(task.id, 0, 'running')
+  batchBusy.value = true
+  resourceError.value = ''
+  try {
+    if (isTauri()) {
+      await bridge.deleteResources(paths)
+    }
+    tasks.setStep(task.id, 0, 'done')
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+    resources.value = resources.value.filter((item) => !paths.includes(item.path))
+    clearSelection()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    tasks.fail(task.id, message)
+    resourceError.value = message
+  } finally {
+    batchBusy.value = false
+    deleteArmed.value = false
   }
 }
 
@@ -215,10 +359,23 @@ function launch(): void {
       <template v-else>
         <div class="resource-head">
           <div class="section-title">{{ activeTabLabel }}</div>
-          <FluentButton variant="subtle" size="sm" @click="loadResources(tab)">
-            <FluentIcon icon="arrow-clockwise-16-regular" :width="14" />
-            再看一眼
-          </FluentButton>
+          <div class="resource-head-actions">
+            <span v-if="selectedPaths.length" class="selected-count">
+              选中 {{ selectedPaths.length }} 件
+            </span>
+            <FluentButton
+              variant="subtle"
+              size="sm"
+              :disabled="!selectableResources.length"
+              @click="toggleSelectAll"
+            >
+              {{ allSelected ? '取消全选' : '全选' }}
+            </FluentButton>
+            <FluentButton variant="subtle" size="sm" @click="loadResources(tab)">
+              <FluentIcon icon="arrow-clockwise-16-regular" :width="14" />
+              再看一眼
+            </FluentButton>
+          </div>
         </div>
 
         <FluentCard v-if="loadingResources" class="resource-loading">
@@ -226,8 +383,17 @@ function launch(): void {
           人家正在翻开这些页……
         </FluentCard>
 
-        <div v-else-if="resources.length" class="resource-list">
+        <template v-else-if="resources.length">
+          <div class="resource-list">
           <FluentCard v-for="item in resources" :key="item.path" class="resource-item">
+            <input
+              type="checkbox"
+              class="resource-check"
+              :checked="isSelected(item.path)"
+              :disabled="item.kind === 'save' || batchBusy"
+              :aria-label="`选择 ${item.name}`"
+              @change="toggleSelect(item.path)"
+            />
             <div class="resource-icon">
               <FluentIcon
                 :icon="
@@ -265,6 +431,45 @@ function launch(): void {
             </span>
           </FluentCard>
         </div>
+
+        <div v-if="selectedPaths.length" class="batch-bar">
+          <span class="batch-count">选中 {{ selectedPaths.length }} 件</span>
+          <div class="batch-actions">
+            <FluentButton
+              variant="secondary"
+              size="sm"
+              :disabled="batchBusy"
+              @click="applyBatch(true)"
+            >
+              放回来
+            </FluentButton>
+            <FluentButton
+              variant="secondary"
+              size="sm"
+              :disabled="batchBusy"
+              @click="applyBatch(false)"
+            >
+              先收起
+            </FluentButton>
+            <FluentButton
+              variant="danger"
+              size="sm"
+              :disabled="batchBusy"
+              @click="deleteBatch"
+            >
+              {{ deleteArmed ? '确认移入回收站' : '移入回收站' }}
+            </FluentButton>
+            <FluentButton
+              variant="subtle"
+              size="sm"
+              :disabled="batchBusy"
+              @click="clearSelection"
+            >
+              取消选择
+            </FluentButton>
+          </div>
+        </div>
+        </template>
 
         <FluentCard v-else class="resource-empty">
           <FluentEmptyState
@@ -453,6 +658,61 @@ function launch(): void {
   margin-top: 4px;
 }
 
+.resource-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.selected-count {
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+.resource-check {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.resource-check:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.batch-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card-solid) 88%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-4);
+  flex-wrap: wrap;
+}
+
+.batch-count {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .resource-loading {
   padding: 0;
   color: var(--text-muted);
@@ -584,6 +844,17 @@ function launch(): void {
 
   .content-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .resource-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .batch-bar {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 </style>

@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { bridge } from '@/lib/bridge'
-import type { AppInfo, InstanceSummary, JavaInfo } from '@/types'
+import { listen } from '@tauri-apps/api/event'
+import { bridge, isTauri } from '@/lib/bridge'
+import type { AppInfo, InstanceSummary, JavaInfo, LaunchExit } from '@/types'
 import { useSettingsStore } from './settings'
 
 export const useAppStore = defineStore('app', () => {
@@ -15,8 +16,9 @@ export const useAppStore = defineStore('app', () => {
   const javaLoading = ref(false)
   const lastError = ref('')
   const initialized = ref(false)
-  const launchState = ref<'idle' | 'preparing' | 'launching' | 'running' | 'error'>('idle')
+  const launchState = ref<'idle' | 'preparing' | 'launching' | 'running' | 'canceling' | 'error'>('idle')
   const lastLaunchPid = ref<number | null>(null)
+  const lastExit = ref<LaunchExit | null>(null)
 
   const activeInstance = computed<InstanceSummary | null>(
     () => instances.value.find((item) => item.id === activeInstanceId.value) ?? null,
@@ -51,6 +53,23 @@ export const useAppStore = defineStore('app', () => {
         settings.javaPath = java[0].path
       }
       await refreshInstances()
+      if (isTauri()) {
+        try {
+          await listen<LaunchExit>('launch-exit', (event) => {
+            const payload = event.payload
+            lastExit.value = payload
+            if (payload.canceled || payload.success) {
+              launchState.value = 'idle'
+              lastError.value = ''
+            } else {
+              launchState.value = 'error'
+              lastError.value = `世界停下了……退出码 ${payload.code ?? '未知'}。去看看「心跳」里的最后几页，好吗？`
+            }
+          })
+        } catch {
+          // If the event bridge is unavailable, launch still works; only exit tracking is lost.
+        }
+      }
       initialized.value = true
     } catch (error) {
       lastError.value = error instanceof Error ? error.message : String(error)
@@ -125,6 +144,18 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  async function cancelLaunch(): Promise<void> {
+    if (!lastLaunchPid.value) return
+    launchState.value = 'canceling'
+    lastError.value = ''
+    try {
+      await bridge.cancelLaunch(lastLaunchPid.value)
+    } catch (error) {
+      launchState.value = 'error'
+      lastError.value = error instanceof Error ? error.message : String(error)
+    }
+  }
+
   return {
     appInfo,
     javaList,
@@ -139,10 +170,12 @@ export const useAppStore = defineStore('app', () => {
     initialized,
     launchState,
     lastLaunchPid,
+    lastExit,
     initialize,
     refreshInstances,
     detectJava,
     setActiveInstance,
     launchActive,
+    cancelLaunch,
   }
 })

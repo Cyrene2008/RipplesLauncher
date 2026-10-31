@@ -78,3 +78,13 @@ pub struct LaunchResult {
     pub log_path: String,
     pub warnings: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchExit {
+    pub pid: u32,
+    pub code: Option<i32>,
+    pub success: bool,
+    pub canceled: bool,
+    pub log_path: String,
+}

@@ -1,11 +1,34 @@
+use crate::config::{self, AppSettings};
 use crate::instance;
 use crate::java;
 use crate::launch;
 use crate::model::{
-    AppInfo, InstanceSummary, JavaInfo, LaunchOptions, LaunchResult, LogTail, ResourceEntry,
+    AppInfo, InstanceSummary, JavaInfo, LaunchExit, LaunchOptions, LaunchResult, LogTail,
+    ResourceEntry,
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Default, Clone)]
+pub struct LaunchRegistry {
+    processes: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn load_settings() -> Result<Option<AppSettings>, String> {
+    config::load_settings()
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn save_settings(settings: AppSettings) -> Result<(), String> {
+    config::save_settings(&settings)
+}
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_app_info() -> AppInfo {
@@ -45,6 +68,16 @@ pub fn scan_instance_resources(
 #[tauri::command(rename_all = "camelCase")]
 pub fn set_resource_enabled(path: String, enabled: bool) -> Result<ResourceEntry, String> {
     instance::set_resource_enabled(&path, enabled)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn delete_resources(paths: Vec<String>) -> Result<usize, String> {
+    instance::delete_resources(paths)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn delete_instance(game_dir: String, instance_id: String) -> Result<(), String> {
+    instance::delete_instance(&game_dir, &instance_id)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -102,9 +135,78 @@ pub fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn launch_instance(
+    app: AppHandle,
+    registry: State<'_, LaunchRegistry>,
     game_dir: String,
     instance_id: String,
     options: LaunchOptions,
 ) -> Result<LaunchResult, String> {
-    launch::launch(&game_dir, &instance_id, &options)
+    let (result, mut child) = launch::spawn(&game_dir, &instance_id, &options)?;
+    let pid = result.pid;
+    let flag = Arc::new(AtomicBool::new(false));
+    registry
+        .processes
+        .lock()
+        .map_err(|_| "进程表被谁拿走了……人家暂时放不进去。".to_string())?
+        .insert(pid, flag.clone());
+
+    let log_path = result.log_path.clone();
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        let mut canceled = false;
+        loop {
+            if flag.load(Ordering::Relaxed) {
+                canceled = true;
+            }
+            if canceled {
+                let _ = child.kill();
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let payload = LaunchExit {
+                        pid,
+                        code: status.code(),
+                        success: status.success() && !canceled,
+                        canceled,
+                        log_path,
+                    };
+                    let _ = app_handle.emit("launch-exit", payload);
+                    break;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(200)),
+                Err(_) => {
+                    let payload = LaunchExit {
+                        pid,
+                        code: None,
+                        success: false,
+                        canceled,
+                        log_path,
+                    };
+                    let _ = app_handle.emit("launch-exit", payload);
+                    break;
+                }
+            }
+        }
+
+        if let Some(state) = app_handle.try_state::<LaunchRegistry>() {
+            if let Ok(mut processes) = state.processes.lock() {
+                processes.remove(&pid);
+            }
+        }
+    });
+
+    Ok(result)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn cancel_launch(registry: State<'_, LaunchRegistry>, pid: u32) -> Result<(), String> {
+    let processes = registry
+        .processes
+        .lock()
+        .map_err(|_| "进程表被谁拿走了……人家暂时看不到它。".to_string())?;
+    let flag = processes
+        .get(&pid)
+        .ok_or_else(|| "这一圈涟漪已经停了……".to_string())?;
+    flag.store(true, Ordering::Relaxed);
+    Ok(())
 }

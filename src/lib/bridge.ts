@@ -7,6 +7,7 @@ import type {
   LaunchResult,
   ResourceEntry,
 } from '@/types'
+import type { SettingsState } from '@/stores/settings'
 import { mockAppInfo, mockInstances, mockJavaList, mockResources } from './mock'
 
 export const isTauri = (): boolean =>
@@ -29,6 +30,14 @@ export async function call<T>(
 const wait = (ms = 180) => new Promise((resolve) => window.setTimeout(resolve, ms))
 
 export const bridge = {
+  loadSettings(): Promise<SettingsState | null> {
+    return call('load_settings')
+  },
+
+  saveSettings(settings: SettingsState): Promise<void> {
+    return call('save_settings', { settings })
+  },
+
   getAppInfo(): Promise<AppInfo> {
     return call('get_app_info', undefined, () => mockAppInfo)
   },
@@ -63,6 +72,14 @@ export const bridge = {
 
   setResourceEnabled(path: string, enabled: boolean): Promise<ResourceEntry> {
     return call('set_resource_enabled', { path, enabled })
+  },
+
+  deleteResources(paths: string[]): Promise<number> {
+    return call('delete_resources', { paths })
+  },
+
+  deleteInstance(gameDir: string, instanceId: string): Promise<void> {
+    return call('delete_instance', { gameDir, instanceId })
   },
 
   readLogTail(gameDir: string, maxLines = 240): Promise<LogTail> {
@@ -115,5 +132,9 @@ export const bridge = {
         throw new Error('现在只是浏览器里的预览，门还推不开呢……伙伴用桌面版试试，好吗？')
       },
     )
+  },
+
+  cancelLaunch(pid: number): Promise<void> {
+    return call('cancel_launch', { pid })
   },
 }

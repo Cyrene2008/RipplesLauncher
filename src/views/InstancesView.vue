@@ -7,28 +7,100 @@ import {
   FluentEmptyState,
   FluentIcon,
   FluentInfoBar,
+  FluentSegmented,
   FluentTextBox,
 } from 'vue-fluent-widgets'
-import { bridge } from '@/lib/bridge'
+import { bridge, isTauri } from '@/lib/bridge'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
+import { useTasksStore } from '@/stores/tasks'
 import type { InstanceSummary } from '@/types'
 
 const app = useAppStore()
 const settings = useSettingsStore()
+const tasks = useTasksStore()
 const router = useRouter()
 
+type WorldFilter = 'all' | 'favorite' | 'hidden'
+
 const search = ref('')
+const filter = ref<WorldFilter>('all')
+const notice = ref<{
+  severity: 'success' | 'error' | 'info'
+  title: string
+  message: string
+} | null>(null)
+const deleteArmedId = ref('')
+const deletingId = ref('')
+let disarmTimer: number | undefined
+
+const filterModel = computed({
+  get: () => filter.value,
+  set: (value: string) => {
+    filter.value = value as WorldFilter
+    deleteArmedId.value = ''
+  },
+})
+
+const hiddenSet = computed(() => new Set(settings.hiddenInstances))
+const favoriteSet = computed(() => new Set(settings.favoriteInstances))
+
+const counts = computed(() => {
+  const hidden = hiddenSet.value
+  const favorites = favoriteSet.value
+  return {
+    all: app.instances.filter((item) => !hidden.has(item.id)).length,
+    favorite: app.instances.filter((item) => !hidden.has(item.id) && favorites.has(item.id)).length,
+    hidden: app.instances.filter((item) => hidden.has(item.id)).length,
+  }
+})
+
+const filterOptions = computed(() => [
+  { label: `全部 ${counts.value.all}`, value: 'all' },
+  { label: `收藏 ${counts.value.favorite}`, value: 'favorite' },
+  { label: `藏起来 ${counts.value.hidden}`, value: 'hidden' },
+])
 
 const filtered = computed(() => {
+  const hidden = hiddenSet.value
+  const favorites = favoriteSet.value
+  let list = app.instances
+
+  if (filter.value === 'hidden') {
+    list = list.filter((item) => hidden.has(item.id))
+  } else {
+    list = list.filter((item) => !hidden.has(item.id))
+    if (filter.value === 'favorite') {
+      list = list.filter((item) => favorites.has(item.id))
+    }
+  }
+
   const keyword = search.value.trim().toLowerCase()
-  if (!keyword) return app.instances
-  return app.instances.filter((item) =>
+  if (!keyword) return list
+  return list.filter((item) =>
     [item.name, item.id, item.version, item.loader, item.gameDir]
       .join(' ')
       .toLowerCase()
       .includes(keyword),
   )
+})
+
+const emptyTitle = computed(() => {
+  if (filter.value === 'favorite') return '收藏夹里还是空的……'
+  if (filter.value === 'hidden') return '没有藏在角落里的世界'
+  return app.loading ? '人家正在顺着目录找……' : '还没有找到世界呢'
+})
+
+const emptyDescription = computed(() => {
+  if (filter.value === 'favorite') {
+    return '在喜欢的世界旁边点一下星星，人家就会把它轻轻放进来。'
+  }
+  if (filter.value === 'hidden') {
+    return '被藏起来的世界会安静地待在这里；想见它的时候，再点一次眼睛就好。'
+  }
+  return app.loading
+    ? '给人家一点点时间，涟漪正在慢慢展开……'
+    : '把一个已经安好的 .minecraft，或者装着世界的父目录填到上面，再点「就这里，找找看」，好吗？'
 })
 
 function relativeTime(seconds: number): string {
@@ -48,8 +120,116 @@ function reveal(instance: InstanceSummary): void {
   void bridge.revealPath(instance.gameDir)
 }
 
-function scan(): void {
-  void app.refreshInstances()
+async function scan(): Promise<void> {
+  if (app.loading) return
+  const task = tasks.create('扫描本地世界', '顺着目录找一找', ['找目录', '读版本', '数模组'])
+  tasks.setStep(task.id, 0, 'running')
+  await app.refreshInstances()
+  if (app.lastError) {
+    tasks.fail(task.id, app.lastError)
+    return
+  }
+  tasks.setStep(task.id, 0, 'done')
+  tasks.setStep(task.id, 1, 'done')
+  tasks.setStep(task.id, 2, 'done')
+  tasks.complete(task.id)
+}
+
+function isFavorite(id: string): boolean {
+  return favoriteSet.value.has(id)
+}
+
+function isHidden(id: string): boolean {
+  return hiddenSet.value.has(id)
+}
+
+function toggleFavorite(instance: InstanceSummary): void {
+  const index = settings.favoriteInstances.indexOf(instance.id)
+  if (index >= 0) {
+    settings.favoriteInstances.splice(index, 1)
+  } else {
+    settings.favoriteInstances.push(instance.id)
+  }
+}
+
+function toggleHidden(instance: InstanceSummary): void {
+  const index = settings.hiddenInstances.indexOf(instance.id)
+  if (index >= 0) {
+    settings.hiddenInstances.splice(index, 1)
+    notice.value = {
+      severity: 'info',
+      title: '又把它请出来了',
+      message: '它回到世界列表里啦。',
+    }
+  } else {
+    settings.hiddenInstances.push(instance.id)
+    notice.value = {
+      severity: 'info',
+      title: '已经藏好了',
+      message: '想再见它的时候，切到「藏起来」就能找到。',
+    }
+  }
+  deleteArmedId.value = ''
+}
+
+function armDelete(instance: InstanceSummary): void {
+  if (deletingId.value) return
+  if (deleteArmedId.value === instance.id) {
+    void doDelete(instance)
+    return
+  }
+  deleteArmedId.value = instance.id
+  if (disarmTimer) window.clearTimeout(disarmTimer)
+  disarmTimer = window.setTimeout(() => {
+    if (deleteArmedId.value === instance.id) deleteArmedId.value = ''
+  }, 3200)
+}
+
+async function doDelete(instance: InstanceSummary): Promise<void> {
+  deleteArmedId.value = ''
+  deletingId.value = instance.id
+  notice.value = null
+  const task = tasks.create(
+    `把 ${instance.name} 放进回收站`,
+    '先放进回收站，想找的时候还能找回来',
+    ['检查路径', '放进回收站', '刷新列表'],
+  )
+  tasks.setStep(task.id, 0, 'running')
+  try {
+    if (!isTauri()) {
+      tasks.setStep(task.id, 0, 'done')
+      tasks.setStep(task.id, 1, 'done')
+      tasks.setStep(task.id, 2, 'done')
+      tasks.complete(task.id)
+      notice.value = {
+        severity: 'info',
+        title: '预览里先不删',
+        message: '桌面端才会把它轻轻放进回收站……现在只是看一看。',
+      }
+      return
+    }
+    await bridge.deleteInstance(instance.gameDir, instance.id)
+    tasks.setStep(task.id, 0, 'done')
+    tasks.setStep(task.id, 1, 'done')
+    tasks.setStep(task.id, 2, 'done')
+    tasks.complete(task.id)
+    notice.value = {
+      severity: 'success',
+      title: '已经放进回收站了',
+      message: `${instance.name} 已经不在列表里了。想找它的话，去回收站看看，好吗？`,
+    }
+    await app.refreshInstances()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    tasks.fail(task.id, message)
+    notice.value = {
+      severity: 'error',
+      title: '没有放进回收站……',
+      message,
+    }
+  } finally {
+    deletingId.value = ''
+  }
 }
 </script>
 
@@ -79,6 +259,16 @@ function scan(): void {
       :message="app.lastError"
       :closable="false"
       class="list-alert"
+    />
+
+    <FluentInfoBar
+      v-if="notice"
+      :severity="notice.severity"
+      :title="notice.title"
+      :message="notice.message"
+      :closable="true"
+      class="list-alert"
+      @close="notice = null"
     />
 
     <FluentCard class="scan-card">
@@ -117,6 +307,11 @@ function scan(): void {
       <span class="result-count">{{ filtered.length }} 个世界</span>
     </div>
 
+    <div class="filter-row">
+      <FluentSegmented v-model="filterModel" :items="filterOptions" />
+      <span class="filter-hint">藏起来的世界，要在这里才看得见。</span>
+    </div>
+
     <div v-if="filtered.length" class="instance-list">
       <FluentCard
         v-for="instance in filtered"
@@ -151,8 +346,50 @@ function scan(): void {
         <div class="instance-meta">
           <span class="meta-time">{{ relativeTime(instance.lastModified) }}</span>
           <div class="instance-actions" @click.stop>
-            <button class="icon-action" type="button" title="打开目录" @click="reveal(instance)">
-              <FluentIcon icon="folder-20-regular" :width="17" />
+            <button
+              class="icon-action"
+              :class="{ active: isFavorite(instance.id) }"
+              type="button"
+              :title="isFavorite(instance.id) ? '从收藏里取出来' : '放进收藏'"
+              @click="toggleFavorite(instance)"
+            >
+              <FluentIcon
+                :icon="isFavorite(instance.id) ? 'star-20-filled' : 'star-20-regular'"
+                :width="16"
+              />
+            </button>
+            <button
+              class="icon-action"
+              type="button"
+              :title="isHidden(instance.id) ? '把它请出来' : '先藏起来'"
+              @click="toggleHidden(instance)"
+            >
+              <FluentIcon
+                :icon="isHidden(instance.id) ? 'eye-20-regular' : 'eye-off-20-regular'"
+                :width="16"
+              />
+            </button>
+            <button
+              class="icon-action"
+              type="button"
+              title="打开目录"
+              @click="reveal(instance)"
+            >
+              <FluentIcon icon="folder-20-regular" :width="16" />
+            </button>
+            <button
+              class="icon-action danger"
+              :class="{ armed: deleteArmedId === instance.id }"
+              type="button"
+              :title="deleteArmedId === instance.id ? '再点一次，放进回收站' : '放进回收站'"
+              :disabled="deletingId === instance.id"
+              @click="armDelete(instance)"
+            >
+              <FluentIcon
+                :icon="deletingId === instance.id ? 'arrow-clockwise-20-regular' : 'delete-20-regular'"
+                :class="{ spin: deletingId === instance.id }"
+                :width="16"
+              />
             </button>
             <button class="icon-action" type="button" title="查看详情" @click="openDetail(instance)">
               <FluentIcon icon="chevron-right-20-regular" :width="17" />
@@ -165,12 +402,8 @@ function scan(): void {
     <FluentCard v-else class="empty-card">
       <FluentEmptyState
         icon="apps-list-20-regular"
-        :title="app.loading ? '人家正在顺着目录找……' : '还没有找到世界呢'"
-        :description="
-          app.loading
-            ? '给人家一点点时间，涟漪正在慢慢展开……'
-            : '把一个已经安好的 .minecraft，或者装着世界的父目录填到上面，再点「就这里，找找看」，好吗？'
-        "
+        :title="emptyTitle"
+        :description="emptyDescription"
       />
       <div class="empty-actions">
         <FluentButton variant="primary" @click="scan">再找一遍</FluentButton>
@@ -181,6 +414,7 @@ function scan(): void {
     <div class="list-footnote">
       <FluentIcon icon="info-20-regular" :width="15" />
       涟漪不会替你带来游戏本体、模组、材质、光影、数据包或整合包……这里的每一页，都是从你自己的磁盘里轻轻翻出来的。
+      删除的世界会先放进回收站，想找的时候还能找回来。
     </div>
   </div>
 </template>
@@ -248,6 +482,19 @@ function scan(): void {
 
 .result-count {
   font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.filter-hint {
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
@@ -364,7 +611,9 @@ function scan(): void {
 
 .instance-actions {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .icon-action {
@@ -381,10 +630,43 @@ function scan(): void {
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.icon-action:hover {
+.icon-action:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-subtle);
   color: var(--accent);
+}
+
+.icon-action.active {
+  color: var(--accent);
+  background: var(--rl-accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.icon-action.danger:hover:not(:disabled) {
+  color: #c42b1c;
+  background: rgba(196, 43, 28, 0.07);
+  border-color: rgba(196, 43, 28, 0.16);
+}
+
+.icon-action.armed {
+  color: #fff;
+  background: #c42b1c;
+  border-color: #c42b1c;
+}
+
+.icon-action:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .empty-card {

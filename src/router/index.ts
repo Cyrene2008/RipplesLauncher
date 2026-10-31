@@ -28,6 +28,12 @@ const router = createRouter({
           meta: { title: '世界的一页', icon: 'apps-list-20-regular' },
         },
         {
+          path: 'tasks',
+          name: 'tasks',
+          component: () => import('@/views/TasksView.vue'),
+          meta: { title: '任务', icon: 'task-list-20-regular' },
+        },
+        {
           path: 'logs',
           name: 'logs',
           component: () => import('@/views/LogsView.vue'),

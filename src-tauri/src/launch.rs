@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
@@ -25,11 +25,11 @@ struct EffectiveVersion {
     version_type: String,
 }
 
-pub fn launch(
+pub fn spawn(
     game_dir: &str,
     instance_id: &str,
     options: &LaunchOptions,
-) -> Result<LaunchResult, String> {
+) -> Result<(LaunchResult, Child), String> {
     if instance_id.is_empty()
         || instance_id.contains("..")
         || instance_id.contains('/')
@@ -232,12 +232,15 @@ pub fn launch(
         .collect::<Vec<_>>()
         .join(" ");
 
-    Ok(LaunchResult {
-        pid: child.id(),
-        command: display,
-        log_path: log_path.to_string_lossy().to_string(),
-        warnings,
-    })
+    Ok((
+        LaunchResult {
+            pid: child.id(),
+            command: display,
+            log_path: log_path.to_string_lossy().to_string(),
+            warnings,
+        },
+        child,
+    ))
 }
 
 fn load_effective_version(

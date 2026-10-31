@@ -4,12 +4,15 @@ import { RouterView } from 'vue-router'
 import { FluentIcon, FluentNavigationView } from 'vue-fluent-widgets'
 import AppTitleBar from '@/components/AppTitleBar.vue'
 import { useAppStore } from '@/stores/app'
+import { useTasksStore } from '@/stores/tasks'
 
 const app = useAppStore()
+const tasks = useTasksStore()
 
-const menuItems = [
+const baseMenuItems = [
   { id: 'home', label: '首页', icon: 'home-20-regular', to: '/' },
   { id: 'instances', label: '世界', icon: 'apps-list-20-regular', to: '/instances' },
+  { id: 'tasks', label: '任务', icon: 'task-list-20-regular', to: '/tasks' },
   { id: 'divider-1', type: 'separator' },
   { id: 'workspace-header', type: 'header', label: '只属于你的地方' },
   { id: 'logs', label: '心跳', icon: 'document-text-20-regular', to: '/logs' },
@@ -18,9 +21,21 @@ const menuItems = [
   { id: 'about', label: '关于人家', icon: 'info-20-regular', to: '/about' },
 ]
 
+const menuItems = computed(() =>
+  baseMenuItems.map((item) =>
+    item.id === 'tasks'
+      ? {
+          ...item,
+          badge: tasks.activeCount ? String(tasks.activeCount) : undefined,
+        }
+      : item,
+  ),
+)
+
 const statusLabel = computed(() => {
   if (app.launchState === 'preparing') return '人家在替你整理行囊……'
   if (app.launchState === 'launching') return '门正在轻轻打开……'
+  if (app.launchState === 'canceling') return '人家正在把门轻轻合上……'
   if (app.launchState === 'running') return '故事正在发生'
   if (app.launchState === 'error') return '有一圈涟漪没有接稳……'
   return '只照顾你电脑里的世界'

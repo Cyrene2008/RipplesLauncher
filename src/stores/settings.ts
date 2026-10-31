@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { reactive, toRefs, watch } from 'vue'
+import { reactive, ref, toRefs, watch } from 'vue'
+import { bridge, isTauri } from '@/lib/bridge'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type MaterialMode = 'mica' | 'acrylic' | 'solid'
@@ -20,58 +21,111 @@ export interface SettingsState {
   checkUpdatesOnStart: boolean
   showAdvanced: boolean
   offlineUsername: string
+  favoriteInstances: string[]
+  hiddenInstances: string[]
+  settingsVersion: number
 }
 
 const STORAGE_KEY = 'ripples.settings.v2'
 
-export const defaultSettings: SettingsState = {
-  theme: 'light',
-  accentColor: '#e85d9e',
-  material: 'mica',
-  language: 'zh-CN',
-  gameDirectory: '',
-  javaPath: '',
-  memoryMb: 4096,
-  windowWidth: 1280,
-  windowHeight: 800,
-  closeToTray: false,
-  updateChannel: 'stable',
-  checkUpdatesOnStart: true,
-  showAdvanced: false,
-  offlineUsername: 'Ripple',
+function freshDefaults(): SettingsState {
+  return {
+    theme: 'light',
+    accentColor: '#e85d9e',
+    material: 'mica',
+    language: 'zh-CN',
+    gameDirectory: '',
+    javaPath: '',
+    memoryMb: 4096,
+    windowWidth: 1280,
+    windowHeight: 800,
+    closeToTray: false,
+    updateChannel: 'stable',
+    checkUpdatesOnStart: true,
+    showAdvanced: false,
+    offlineUsername: 'Ripple',
+    favoriteInstances: [],
+    hiddenInstances: [],
+    settingsVersion: 1,
+  }
 }
 
-function loadSettings(): SettingsState {
+export const defaultSettings: SettingsState = freshDefaults()
+
+function normalize(value: Partial<SettingsState>): SettingsState {
+  return {
+    ...freshDefaults(),
+    ...value,
+    favoriteInstances: Array.isArray(value.favoriteInstances)
+      ? value.favoriteInstances.filter((item): item is string => typeof item === 'string')
+      : [],
+    hiddenInstances: Array.isArray(value.hiddenInstances)
+      ? value.hiddenInstances.filter((item): item is string => typeof item === 'string')
+      : [],
+  }
+}
+
+function loadLocalSettings(): SettingsState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { ...defaultSettings }
-    return { ...defaultSettings, ...(JSON.parse(raw) as Partial<SettingsState>) }
+    if (!raw) return freshDefaults()
+    return normalize(JSON.parse(raw) as Partial<SettingsState>)
   } catch {
-    return { ...defaultSettings }
+    return freshDefaults()
   }
 }
 
 export const useSettingsStore = defineStore('settings', () => {
-  const state = reactive<SettingsState>(loadSettings())
+  const state = reactive<SettingsState>(loadLocalSettings())
+  const ready = ref(false)
+  let saveTimer: number | undefined
 
-  watch(
-    state,
-    (value) => {
+  function persist(): void {
+    if (saveTimer) window.clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
       } catch {
         // Storage can be unavailable in hardened webviews; keep in-memory settings.
       }
+      if (isTauri()) {
+        void bridge.saveSettings({ ...state }).catch(() => {
+          // A failed save should not interrupt the user's flow; the next change retries.
+        })
+      }
+    }, 260)
+  }
+
+  watch(
+    state,
+    () => {
+      if (ready.value) persist()
     },
     { deep: true },
   )
 
+  async function hydrate(): Promise<void> {
+    if (ready.value) return
+    try {
+      const loaded = await bridge.loadSettings()
+      if (loaded) {
+        Object.assign(state, normalize(loaded))
+      }
+    } catch {
+      // Browser preview or unreadable config: keep the localStorage copy.
+    }
+    ready.value = true
+  }
+
   function reset(): void {
-    Object.assign(state, defaultSettings)
+    Object.assign(state, freshDefaults())
+    persist()
   }
 
   return {
     ...toRefs(state),
+    ready,
+    hydrate,
     reset,
   }
 })

@@ -51,3 +51,11 @@ export interface LaunchResult {
   command: string
   logPath: string
 }
+
+export interface LaunchExit {
+  pid: number
+  code: number | null
+  success: boolean
+  canceled: boolean
+  logPath: string
+}

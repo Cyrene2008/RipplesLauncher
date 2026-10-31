@@ -14,17 +14,18 @@
 │                                                            │
 │  App.vue ── FluentTheme                                    │
 │  MainLayout ── AppTitleBar + FluentNavigationView          │
-│  Views: Home / Worlds / Detail / Logs / Settings / About   │
-│  Stores: app / settings                                    │
+│  Views: Home / Worlds / Tasks / Detail / Logs / Settings / About
+│  Stores: app / settings / tasks
 │  Bridge: invoke + browser mock                             │
 └───────────────────────────┬────────────────────────────────┘
                             │ Tauri IPC
 ┌───────────────────────────▼────────────────────────────────┐
 │ Rust / Tauri 2                                             │
 │                                                            │
-│  commands.rs ── 受控命令面                                  │
+│  commands.rs ── 受控命令面 + 启动进程登记表                  │
+│  config.rs   ── 设置读写、原子替换、损坏回退                 │
 │  java.rs     ── Java 发现与探测                             │
-│  instance.rs ── 实例/资源/日志扫描与安全重命名               │
+│  instance.rs ── 实例/资源/日志扫描、安全重命名、回收站       │
 │  launch.rs   ── 版本继承、规则、参数、natives、进程          │
 │  model.rs    ── camelCase DTO                               │
 └───────────────────────────┬────────────────────────────────┘
@@ -67,14 +68,15 @@
 
 | Store | 状态 | 行为 |
 |---|---|---|
-| `useSettingsStore` | theme / accent / material / language / gameDirectory / javaPath / memoryMb / window / closeToTray / updateChannel / offlineUsername | 读取/写入 `localStorage`（key `ripples.settings.v1`）；`reset()` |
-| `useAppStore` | appInfo / javaList / instances / activeInstanceId / loading / error / launchState / lastLaunchPid | `initialize`、`refreshInstances`、`detectJava`、`setActiveInstance`、`launchActive` |
+| `useSettingsStore` | theme / accent / material / language / gameDirectory / javaPath / memoryMb / window / closeToTray / updateChannel / offlineUsername / favoriteInstances / hiddenInstances | `hydrate()`：优先读 Rust `settings.json`，浏览器回退 localStorage；深度 watch + 260ms 防抖写入；`reset()` |
+| `useAppStore` | appInfo / javaList / instances / activeInstanceId / loading / error / launchState / lastLaunchPid / lastExit | `initialize`、`refreshInstances`、`detectJava`、`setActiveInstance`、`launchActive`、`cancelLaunch`；监听 `launch-exit` |
+| `useTasksStore` | tasks / activeCount / recent / hasFinished | `create`、`setStep`、`setProgress`、`complete`、`fail`、`clearFinished` |
 
 设计约束：
 
 - **浏览器预览必须可用**：`bridge` 在非 Tauri 环境返回 mock 数据，便于 UI 开发。
 - **不把技术错误直接抛给用户**：桌面命令失败时，文案仍是昔涟的口吻；技术细节留给日志/未来的诊断页。
-- **设置即时保存**：当前使用 `watch(deep)` 写 `localStorage`；后续迁移到 Rust 配置 + 原子写。
+- **设置即时保存**：`watch(deep)` + 防抖；Tauri 下写 Rust 配置，浏览器下写 localStorage。
 
 ### 2.4 Tauri 桥接
 
@@ -83,15 +85,20 @@
 ```ts
 isTauri()            // 检测 __TAURI_INTERNALS__
 call<T>(cmd, args, fallback)
+loadSettings()       // load_settings
+saveSettings(s)      // save_settings
 getAppInfo()         // get_app_info
 detectJava()         // detect_java
 scanInstances(root)  // scan_instances
 scanInstanceResources(gameDir, kind)
 setResourceEnabled(path, enabled)
+deleteResources(paths)
+deleteInstance(gameDir, instanceId)
 readLogTail(gameDir, maxLines)
 revealPath(path)
 openUrl(url)
 launchInstance(gameDir, instanceId, options)
+cancelLaunch(pid)
 ```
 
 所有命令参数使用 camelCase；Rust 侧用 `#[tauri::command(rename_all = "camelCase")]` 与 `#[serde(rename_all = "camelCase")]` 对齐。
@@ -104,15 +111,19 @@ launchInstance(gameDir, instanceId, options)
 
 | 命令 | 作用 | 风险边界 |
 |---|---|---|
+| `load_settings` / `save_settings` | 读写 `settings.json`；原子替换、备份、损坏回退 | 只写配置目录；不含密码/Token |
 | `get_app_info` | 返回名称/版本/平台/架构 | 只读 |
 | `detect_java` | 扫描 JAVA_HOME、PATH、常见 JDK 目录；执行 `java -XshowSettings:properties -version` | 只读；不执行目标代码 |
 | `scan_instances` | 发现游戏目录、解析版本 JSON、统计本地内容 | 只读 |
 | `scan_instance_resources` | 扫描 `mods`/`resourcepacks`/`shaderpacks`/`datapacks`/`saves` | 只读 |
 | `set_resource_enabled` | `.jar` ↔ `.jar.disabled` 安全重命名 | 只改目标文件；同名冲突拒绝；存档拒绝 |
+| `delete_resources` | 把选中的本地资源移入系统回收站 | 只允许 `mods`/`resourcepacks`/`shaderpacks`/`datapacks` |
+| `delete_instance` | 把版本文件夹移入系统回收站 | 只允许 `versions/<id>`，canonicalize 后校验父目录 |
 | `read_log_tail` | 读取 `logs/latest.log` 或最新 `.log` 的最后 512 KB | 只读 |
 | `reveal_path` | 在文件管理器中打开路径 | 路径必须存在 |
 | `open_url` | 打开 http/https 链接 | 拒绝其他 scheme |
-| `launch_instance` | 组装并启动本地 Java 进程 | 只读本地文件 + 启动进程；不下载 |
+| `launch_instance` | 组装并启动本地 Java 进程；登记 PID，后台等待退出并发出 `launch-exit` 事件 | 只读本地文件 + 启动进程；不下载 |
+| `cancel_launch` | 给已登记的进程发出停止信号 | 只作用于本启动器拉起且仍在登记表中的 PID |
 
 ### 3.2 Java 发现
 
@@ -141,6 +152,8 @@ launchInstance(gameDir, instanceId, options)
 - 存档：只列目录，不提供启停。
 - 描述：资源包读 `pack.mcmeta`；Fabric 模组读 `fabric.mod.json`；Forge 模组尝试读 `META-INF/mods.toml` 的 `description`；否则用“本地模组/资源包/光影/存档”。
 - 启停：在已知目录内重命名；目标已存在则拒绝；不会删除文件。
+- 批量：前端逐件调用 `set_resource_enabled`，进度写入任务；失败时保留错误信息。
+- 删除：多选后两步确认，`trash` crate 移入系统回收站；只允许已知资源目录。
 
 ### 3.5 启动链
 
@@ -155,6 +168,7 @@ launchInstance(gameDir, instanceId, options)
 7. **参数**：JVM 模板 + 游戏模板；替换 `${classpath}`、`${natives_directory}`、`${game_directory}`、`${assets_root}`、`${assets_index_name}`、`${auth_player_name}`、`${auth_uuid}`、`${auth_access_token}`、`${user_type}`、`${version_type}`、`${resolution_width/height}` 等；补 `-Xmx/-Xms`、`-Dlog4j2.formatMsgNoLookups=true`、launcher brand/version；补缺失的 `--username/--gameDir/...`。
 8. **离线 UUID**：`MD5("OfflinePlayer:<name>")`，设置 version/variant 位，格式化为 UUID。
 9. **启动**：`java` + JVM 参数 + mainClass + 游戏参数；工作目录为游戏目录；stdout/stderr 写入 `logs/ripples-<timestamp>.log`；Windows 隐藏控制台；返回 PID/命令/日志路径/警告。
+10. **Watcher**：后台线程用 `try_wait` 轮询；退出时发出 `launch-exit`（PID、退出码、是否取消、日志路径）；`cancel_launch` 通过登记表设置停止标记并 kill 子进程。
 
 已知限制：
 
@@ -194,22 +208,24 @@ launchInstance(gameDir, instanceId, options)
 
 当前：
 
-- 设置：WebView `localStorage`，key `ripples.settings.v1`。
-- 游戏内容：用户自己的目录，RL 只读/重命名。
+- 设置：`%APPDATA%/RipplesLauncher/settings.json`（Rust 读写；原子替换 + 备份；损坏自动回退）。
+- 浏览器预览：回退到 WebView `localStorage`，key `ripples.settings.v2`。
+- 游戏内容：用户自己的目录，RL 只读/重命名/移入回收站。
 - 日志：用户自己的 `logs`。
+- 任务：Pinia 内存状态，应用关闭后清空（未来可持久化）。
 
 计划：
 
 ```text
 %APPDATA%/RipplesLauncher/
-  settings.toml        # 非机密设置
-  instances.toml       # 实例覆盖（可选）
+  settings.json        # 非机密设置（已落地）
+  instances.json       # 实例覆盖（可选）
   cache/               # 可重建缓存
   logs/                # 启动器日志（轮换）
 ```
 
 - 机密（未来账号 Token）→ OS 密钥库。
-- 写入：临时文件 + fsync + rename；迁移先写日志，成功后提交。
+- 写入：临时文件 + 备份 + rename；迁移先写日志，成功后提交。
 - 导入/导出：导出时脱敏，不包含 Token/密码/绝对用户路径。
 
 ---
@@ -228,7 +244,7 @@ bun run tauri:build
 当前验证结果（26.0.0）：
 
 - `bun run typecheck`：通过。
-- `bun run build`：通过；主包约 226 KB（图标子集优化后）。
+- `bun run build`：通过；主包约 233 KB（图标子集优化后）。
 - `cargo check`：通过。
 - 未执行：`tauri:build`（打包耗时较长，留到发布前）。
 

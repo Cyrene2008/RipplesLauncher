@@ -10,8 +10,9 @@ const settings = useSettingsStore()
 const theme = computed(() => settings.theme)
 const accent = computed(() => settings.accentColor)
 
-onMounted(() => {
-  void app.initialize()
+onMounted(async () => {
+  await settings.hydrate()
+  await app.initialize()
 })
 </script>
 
