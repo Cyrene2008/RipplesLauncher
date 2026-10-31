@@ -204,7 +204,7 @@ export const reviewer = {
   title: 'For Mojang Review',
   paragraphs: [
     'RipplesLauncher is a local-first Minecraft: Java Edition launcher for Windows. It does not host or mirror game files, mods, Java runtimes, or account credentials.',
-    'Vanilla files are downloaded directly from Mojang official servers and verified before installation. Mods and modpacks are fetched from the official Modrinth and CurseForge APIs/CDNs. RipplesLauncher does not operate a download server or a mirror.',
+    'Vanilla files are downloaded directly from Mojang official servers and verified before installation. Mods and modpacks are being integrated from the official Modrinth and CurseForge APIs/CDNs. RipplesLauncher does not operate a download server or a mirror.',
     'The official login flow uses Microsoft OAuth 2.0 device code flow and is being integrated. It is designed to verify game ownership through the official Minecraft Services entitlements endpoint and to fetch the player profile before launching. It does not bypass authentication, ownership, or license checks.',
     'Offline mode never calls Mojang services and is intended for local/offline use. Third-party authentication uses authlib-injector for compatible servers.',
     'The official login flow currently reaches XSTS successfully; the final Minecraft Services call is awaiting Mojang allowlisting. This site is the project public information page; no game content is hosted here.',
