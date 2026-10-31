@@ -53,9 +53,12 @@
   - 官方 meta 列表 + profile + 库下载 + 版本 JSON。
   - [ ] 真实安装 Fabric 并启动验证。
 
-- [ ] **Forge / NeoForge 加载器安装**
-  - Forge：promotions + installer jar + `--installClient`。
-  - NeoForge：maven metadata + installer jar。
+- [x] **Forge 加载器安装**
+  - promotions_slim + installer jar + `--installClient`。
+  - [ ] 真实安装 Forge 并启动验证。
+
+- [ ] **NeoForge 加载器安装**
+  - maven metadata + installer jar。
   - OptiFine：无官方 API，改为手动选择本地安装包。
 
 ## P2 · 界面与交互
