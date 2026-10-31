@@ -18,6 +18,7 @@ const account = useAccountStore()
 const settings = useSettingsStore()
 const copied = ref('')
 const pickError = ref('')
+const reviewUrl = 'https://aka.ms/mce-reviewappid'
 
 const mode = computed({
   get: () => settings.accountMode,
@@ -87,6 +88,10 @@ async function copyCode(): Promise<void> {
 
 function openVerification(): void {
   if (device.value) void bridge.openUrl(device.value.verificationUri)
+}
+
+function openReviewPage(): void {
+  void bridge.openUrl(reviewUrl)
 }
 
 async function pickAgent(): Promise<void> {
@@ -231,8 +236,24 @@ watch(mode, (value) => {
               <FluentIcon icon="open-20-regular" :width="15" />
               打开微软登录页
             </FluentButton>
+            <FluentButton
+              variant="secondary"
+              :disabled="account.busy"
+              @click="account.pollNow()"
+            >
+              <FluentIcon icon="arrow-clockwise-20-regular" :width="15" />
+              再问一次
+            </FluentButton>
             <span class="device-expiry">这枚码约 {{ expiresMinutes }} 分钟内有效</span>
           </div>
+          <p class="device-status">
+            <span class="status-dot" :class="{ live: account.polling }" />
+            {{
+              account.busy
+                ? '人家正在问微软……'
+                : account.message || '人家每隔几秒会轻轻问一次微软。'
+            }}
+          </p>
           <p v-if="copied" class="account-hint">{{ copied }}</p>
           <p class="account-hint">用拥有 Minecraft Java 版的那个微软账号登录，并同意授权。</p>
         </template>
@@ -255,6 +276,24 @@ watch(mode, (value) => {
             </FluentButton>
           </div>
         </template>
+      </FluentCard>
+
+      <FluentCard v-if="microsoftBlocked" class="account-card account-blocked-card">
+        <div class="account-card-head">
+          <span class="account-icon"><FluentIcon icon="clock-20-regular" :width="20" /></span>
+          <div>
+            <h2>微软已经完成，轮到 Mojang</h2>
+            <p>RL 的 AppID 还在等 Mojang 审核放行；放行前，最后一步会返回 403。</p>
+          </div>
+        </div>
+        <p class="blocked-message">{{ account.error }}</p>
+        <div class="blocked-actions">
+          <FluentButton variant="secondary" size="sm" @click="openReviewPage">
+            <FluentIcon icon="open-20-regular" :width="15" />
+            打开 Mojang 审核页
+          </FluentButton>
+          <FluentButton variant="subtle" size="sm" @click="beginLogin">重新开始登录</FluentButton>
+        </div>
       </FluentCard>
 
       <FluentCard class="account-card account-note-card">
@@ -565,6 +604,59 @@ watch(mode, (value) => {
 .device-expiry {
   color: var(--text-muted);
   font-size: 10.5px;
+}
+
+.device-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--text-muted);
+  opacity: 0.55;
+}
+
+.status-dot.live {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+  animation: status-pulse 1.6s ease-in-out infinite;
+}
+
+.account-blocked-card {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-card-solid));
+}
+
+.blocked-message {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.blocked-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 @media (max-width: 900px) {

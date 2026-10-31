@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterView } from 'vue-router'
 import { FluentIcon, FluentInfoBar, FluentTheme } from 'vue-fluent-widgets'
 import { useAppStore } from '@/stores/app'
@@ -16,16 +16,40 @@ const settings = useSettingsStore()
 const theme = computed(() => settings.theme)
 const accent = computed(() => settings.accentColor)
 
+const systemDark = ref(false)
+let media: MediaQueryList | null = null
+const onSystemTheme = (event: MediaQueryListEvent): void => {
+  systemDark.value = event.matches
+}
+
+const resolvedTheme = computed(() => {
+  if (settings.theme === 'system') return systemDark.value ? 'dark' : 'light'
+  return settings.theme
+})
+
+watchEffect(() => {
+  document.body.dataset.rlTheme = resolvedTheme.value
+  document.body.style.setProperty('--accent', accent.value)
+  document.body.style.setProperty('--fluent-accent', accent.value)
+})
+
 useHotkeys()
 const { dragging } = useFileDrop()
 
 onMounted(async () => {
+  media = window.matchMedia('(prefers-color-scheme: dark)')
+  systemDark.value = media.matches
+  media.addEventListener('change', onSystemTheme)
   await settings.hydrate()
   void download.initialize()
   if (settings.accountMode === 'microsoft') {
     void account.restore()
   }
   await app.initialize()
+})
+
+onUnmounted(() => {
+  media?.removeEventListener('change', onSystemTheme)
 })
 </script>
 

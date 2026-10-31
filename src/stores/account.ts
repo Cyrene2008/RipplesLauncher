@@ -17,16 +17,25 @@ export const useAccountStore = defineStore('account', () => {
   const restoring = ref(false)
   const error = ref('')
   const message = ref('')
+  const lastChecked = ref(0)
 
   let timer: number | undefined
   let pollInterval = 5
 
   function stopPolling(): void {
     if (timer) {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       timer = undefined
     }
     polling.value = false
+  }
+
+  function scheduleNext(delay = pollInterval): void {
+    if (!device.value) return
+    if (timer) window.clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      void pollOnce()
+    }, Math.max(3, delay) * 1000)
   }
 
   async function refresh(): Promise<void> {
@@ -44,6 +53,7 @@ export const useAccountStore = defineStore('account', () => {
     busy.value = true
     try {
       const result = await bridge.pollMicrosoftLogin(current.sessionId)
+      lastChecked.value = Date.now()
       message.value = result.message
       if (result.status === 'success') {
         stopPolling()
@@ -53,10 +63,12 @@ export const useAccountStore = defineStore('account', () => {
       }
       if (result.status === 'slow_down') {
         pollInterval += 5
-        restartTimer()
       }
+      polling.value = true
+      scheduleNext(pollInterval)
     } catch (caught) {
       error.value = caught instanceof Error ? caught.message : String(caught)
+      message.value = ''
       stopPolling()
       device.value = null
     } finally {
@@ -64,11 +76,13 @@ export const useAccountStore = defineStore('account', () => {
     }
   }
 
-  function restartTimer(): void {
-    if (timer) window.clearInterval(timer)
-    timer = window.setInterval(() => {
-      void pollOnce()
-    }, Math.max(5, pollInterval) * 1000)
+  async function pollNow(): Promise<void> {
+    if (!device.value || busy.value) return
+    if (timer) {
+      window.clearTimeout(timer)
+      timer = undefined
+    }
+    await pollOnce()
   }
 
   let restorePromise: Promise<void> | null = null
@@ -97,13 +111,14 @@ export const useAccountStore = defineStore('account', () => {
     error.value = ''
     message.value = ''
     device.value = null
+    lastChecked.value = 0
     stopPolling()
     try {
       const result = await bridge.beginMicrosoftLogin()
       device.value = result
       pollInterval = Math.max(5, result.interval)
       polling.value = true
-      restartTimer()
+      scheduleNext()
     } catch (caught) {
       error.value = caught instanceof Error ? caught.message : String(caught)
     }
@@ -114,6 +129,7 @@ export const useAccountStore = defineStore('account', () => {
     device.value = null
     message.value = ''
     error.value = ''
+    lastChecked.value = 0
   }
 
   async function logout(): Promise<void> {
@@ -134,9 +150,11 @@ export const useAccountStore = defineStore('account', () => {
     restoring,
     error,
     message,
+    lastChecked,
     refresh,
     restore,
     begin,
+    pollNow,
     cancel,
     logout,
     dispose,

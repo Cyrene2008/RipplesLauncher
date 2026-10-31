@@ -89,7 +89,7 @@ pub struct LaunchCredentials {
 }
 
 pub async fn begin_login(registry: &AuthRegistry) -> Result<DeviceCodePublic, String> {
-    let response = reqwest::Client::new()
+    let response = auth_client()?
         .post(DEVICE_CODE_URL)
         .form(&[("client_id", MICROSOFT_CLIENT_ID), ("scope", SCOPE)])
         .send()
@@ -180,7 +180,7 @@ pub async fn poll_login(registry: &AuthRegistry, session_id: &str) -> Result<Log
         }
     };
 
-    let response = reqwest::Client::new()
+    let response = auth_client()?
         .post(TOKEN_URL)
         .form(&[
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -316,7 +316,7 @@ pub async fn restore_session(registry: &AuthRegistry) -> Result<AccountState, St
         return Ok(account_state(registry));
     };
 
-    let response = reqwest::Client::new()
+    let response = auth_client()?
         .post(TOKEN_URL)
         .form(&[
             ("grant_type", "refresh_token"),
@@ -581,8 +581,17 @@ async fn fetch_profile(minecraft_token: &str) -> Result<AccountProfile, String> 
     })
 }
 
+fn auth_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .user_agent("RipplesLauncher/26.0.0")
+        .build()
+        .map_err(|error| format!("登录用的网络没有准备好……{error}"))
+}
+
 async fn post_json(url: &str, body: &Value) -> Result<(u16, Value), String> {
-    let response = reqwest::Client::new()
+    let response = auth_client()?
         .post(url)
         .header("Accept", "application/json")
         .json(body)
@@ -600,7 +609,7 @@ async fn post_json(url: &str, body: &Value) -> Result<(u16, Value), String> {
 }
 
 async fn get_json(url: &str, token: &str) -> Result<(u16, Value), String> {
-    let response = reqwest::Client::new()
+    let response = auth_client()?
         .get(url)
         .header("Accept", "application/json")
         .bearer_auth(token)
@@ -764,6 +773,18 @@ mod tests {
     fn maps_child_account_error() {
         let message = map_xsts_error(Some(2148916238), &Value::Null);
         assert!(message.contains("家庭组"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_device_code_starts() {
+        let registry = AuthRegistry::default();
+        let result = tauri::async_runtime::block_on(begin_login(&registry));
+        assert!(result.is_ok(), "{:?}", result.err());
+        let code = result.unwrap();
+        assert!(!code.user_code.is_empty());
+        assert!(code.verification_uri.starts_with("https://"));
+        assert!(code.interval >= 1);
     }
 
     #[test]

@@ -94,9 +94,14 @@ function select(id: string): void {
 }
 
 .dock-item.active {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  background: transparent;
   color: var(--accent);
   font-weight: 600;
+}
+
+.dock-item.active:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
 }
 
 .dock-item.active::before {
