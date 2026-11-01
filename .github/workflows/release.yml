@@ -65,7 +65,9 @@ jobs:
       - name: Read version
         id: version
         shell: bash
-        run: echo "version=$(node -e 'process.stdout.write(require("./src-tauri/tauri.conf.json").version)')" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
         shell: bash
