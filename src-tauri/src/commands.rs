@@ -282,8 +282,10 @@ pub fn launch_instance(
     auth_registry: State<'_, auth::AuthRegistry>,
     game_dir: String,
     instance_id: String,
-    mut options: LaunchOptions,
+    options: String,
 ) -> Result<LaunchResult, String> {
+    let mut options: LaunchOptions =
+        serde_json::from_str(&options).map_err(|error| format!("启动参数没有读懂……{error}"))?;
     if options.account_mode == "microsoft" {
         let credentials = auth::launch_credentials(auth_registry.inner())?;
         options.username = credentials.name;

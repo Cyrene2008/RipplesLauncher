@@ -596,7 +596,7 @@ export const bridge = {
       {
         gameDir,
         instanceId,
-        options,
+        options: JSON.stringify(options),
       },
       () => {
         throw new Error('现在只是浏览器里的预览，门还推不开呢……伙伴用桌面版试试，好吗？')
