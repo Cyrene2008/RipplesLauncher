@@ -1,3 +1,8 @@
+> [!NOTE]
+> `cyrene.hk` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://rl.昔涟.cn/>
+>
+> `cyrene.hk` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://rl.昔涟.cn/> in the meantime.
+
 # RipplesLauncher · 涟漪启动器
 
 > 把故事留在本地，把明天交还给你。
