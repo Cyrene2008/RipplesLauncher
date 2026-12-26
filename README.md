@@ -1,7 +1,7 @@
 > [!NOTE]
-> `cyrene.hk` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://rl.昔涟.cn/>
+> `昔涟.cn` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://rl.昔涟.cn/>
 >
-> `cyrene.hk` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://rl.昔涟.cn/> in the meantime.
+> `昔涟.cn` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://rl.昔涟.cn/> in the meantime.
 
 # RipplesLauncher · 涟漪启动器
 
@@ -43,7 +43,7 @@ RipplesLauncher（简称 **RL**）是一个**本地优先、去中心化**的 Mi
 
 > 目前是 **26.0.0 基础骨架**。PCL2 的完整页面矩阵、任务管理、整合包导入导出、崩溃分析、主题/背景/音乐、自更新与账号体系还在路线图里。功能地图、视觉设计与路线图保留在本地，不随仓库发布。
 
-公开门面 `rl.cyrene.hk` 的文案与部署手册只在本机 `docs/site` 里，不随仓库发布。
+公开门面 `rl.xn--8hvv1o.cn` 的文案与部署手册只在本机 `docs/site` 里，不随仓库发布。
 
 ---
 
